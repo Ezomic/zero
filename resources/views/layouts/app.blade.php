@@ -51,6 +51,11 @@
                     <svg class="ic-sm"><use href="#i-plus"/></svg>Compose
                 </a>
                 @include('partials.portal-switcher')
+                @if (\Thijssensoftware\SnagClient\Snag::shouldRender())
+                    <button type="button" class="icon-btn" id="reportProblem" title="Report a problem" aria-label="Report a problem" hidden>
+                        <svg class="ic"><use href="#i-alert"/></svg>
+                    </button>
+                @endif
                 <button type="button" class="icon-btn" id="footThemeToggle" title="Toggle theme" aria-label="Toggle theme">
                     <svg class="ic" id="footThemeIcon"><use href="#i-moon"/></svg>
                 </button>
@@ -113,6 +118,14 @@
                     setTheme(current === 'dark' ? 'light' : 'dark');
                 });
                 setTheme(document.documentElement.getAttribute('data-theme'));
+
+                // The snag widget sits in a closed shadow root, so its events are the only way in.
+                const report = document.getElementById('reportProblem');
+                if (report) {
+                    const show = () => { report.hidden = false; };
+                    window.__snagReady === true ? show() : document.addEventListener('snag:ready', show, { once: true });
+                    report.addEventListener('click', () => document.dispatchEvent(new CustomEvent('snag:open')));
+                }
             })();
         </script>
     @endauth
