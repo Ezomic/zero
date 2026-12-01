@@ -18,13 +18,37 @@ final class MailFrameDocument
      */
     private const POLICY = "script-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'";
 
-    private const LINK_SCHEMES = ['http', 'https', 'mailto', 'tel', 'sms'];
+    private const LINK_SCHEMES = ['http', 'https', 'mailto', 'tel', 'sms', 'webcal'];
+
+    private const MATHML_NAMESPACE = 'http://www.w3.org/1998/Math/MathML';
+
+    /**
+     * The parser's work grows with the square of the nesting depth, and of the
+     * attribute count on one element, so a small hostile mail can hold a request
+     * for minutes. Real mail stays far below all three limits.
+     */
+    private const MAX_TAGS = 30_000;
+
+    private const MAX_TAG_ATTRIBUTES = 256;
+
+    /** Every repeated html or body tag adds its attributes to the same element. */
+    private const MAX_ROOT_TAGS = 64;
 
     public static function fromHtml(string $html): string
     {
+        if (self::isTooCostlyToParse($html)) {
+            return self::unparsed($html);
+        }
+
         $document = HTMLDocument::createFromString($html, LIBXML_NOERROR, 'UTF-8');
 
         self::removeNavigatingContent($document);
+
+        foreach ($document->querySelectorAll('*') as $element) {
+            if ($element->namespaceURI === self::MATHML_NAMESPACE) {
+                self::removeUnsafeAddresses($element);
+            }
+        }
 
         foreach ($document->querySelectorAll('a, area') as $link) {
             self::rewriteLink($link);
@@ -33,6 +57,42 @@ final class MailFrameDocument
         self::prependDefaults($document);
 
         return $document->saveHtml();
+    }
+
+    private static function isTooCostlyToParse(string $html): bool
+    {
+        if (preg_match_all('~</?[a-z]~i', $html) > self::MAX_TAGS) {
+            return true;
+        }
+
+        if (preg_match_all('~<(?:html|body)(?![^\t\n\f\r />])~i', $html) > self::MAX_ROOT_TAGS) {
+            return true;
+        }
+
+        $attribute = '[\t\n\f\r /]*+[^\t\n\f\r />][^\t\n\f\r />=]*+'
+            .'(?:[\t\n\f\r ]*+=[\t\n\f\r ]*+(?:"[^"]*+"|\'[^\']*+\'|[^\t\n\f\r >]*+))?+';
+
+        // (*SKIP) keeps this linear: no new attempt starts inside a tag name.
+        // Anything but a clean "no match", errors included, counts as too costly.
+        return preg_match(
+            '~<[a-z][^\t\n\f\r />]*+(*SKIP)(?:'.$attribute.'){'.(self::MAX_TAG_ATTRIBUTES + 1).'}~i',
+            $html,
+        ) !== 0;
+    }
+
+    /**
+     * The mail goes in untouched, after a closed head: nothing in it can come
+     * before the policy or take over the default target. Links keep their own
+     * attributes here, so one naming its own target is not redirected, and one
+     * asking for an opener or a referrer gets it.
+     */
+    private static function unparsed(string $html): string
+    {
+        return '<!DOCTYPE html><html><head>'
+            .'<meta http-equiv="Content-Security-Policy" content="'.self::POLICY.'">'
+            .'<meta name="referrer" content="no-referrer">'
+            .'<base target="_blank">'
+            .'</head><body>'.$html;
     }
 
     /**
@@ -52,13 +112,7 @@ final class MailFrameDocument
     {
         $link->removeAttribute('download');
 
-        foreach (['href', 'xlink:href'] as $attribute) {
-            $address = $link->getAttribute($attribute);
-
-            if ($address !== null && ! self::isAllowed($address)) {
-                $link->removeAttribute($attribute);
-            }
-        }
+        self::removeUnsafeAddresses($link);
 
         $attribute = $link->hasAttribute('href') ? 'href' : 'xlink:href';
         $address = self::normalise((string) $link->getAttribute($attribute));
@@ -75,6 +129,17 @@ final class MailFrameDocument
 
         $link->setAttribute('target', '_blank');
         $link->setAttribute('rel', 'noopener noreferrer');
+    }
+
+    private static function removeUnsafeAddresses(Element $element): void
+    {
+        foreach (['href', 'xlink:href'] as $attribute) {
+            $address = $element->getAttribute($attribute);
+
+            if ($address !== null && ! self::isAllowed($address)) {
+                $element->removeAttribute($attribute);
+            }
+        }
     }
 
     private static function isAllowed(string $address): bool

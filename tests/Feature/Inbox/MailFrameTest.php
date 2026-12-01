@@ -130,6 +130,40 @@ class MailFrameTest extends TestCase
         $this->assertCount(0, $mail->querySelectorAll('iframe, frame, object, embed, template'));
     }
 
+    public function test_calendar_subscriptions_keep_their_address(): void
+    {
+        $link = $this->only($this->mail('inbox.panel', '<a href="webcal://example.test/team.ics">subscribe</a>'), 'a');
+
+        $this->assertSame('webcal://example.test/team.ics', $link->getAttribute('href'));
+        $this->assertSame('_blank', $link->getAttribute('target'));
+    }
+
+    public function test_math_links_are_held_to_the_same_schemes(): void
+    {
+        $mail = $this->mail('inbox.panel', '<math><mi href="javascript:alert(1)">a</mi>'
+            .'<mrow xlink:href="data:text/html,x"><mo href="https://example.test/">b</mo></mrow></math>');
+
+        $this->assertFalse($this->only($mail, 'mi')->hasAttribute('href'));
+        $this->assertFalse($this->only($mail, 'mrow')->hasAttribute('xlink:href'));
+        $this->assertSame('https://example.test/', $this->only($mail, 'mo')->getAttribute('href'));
+    }
+
+    public function test_triage_still_renders_a_pathologically_nested_mail(): void
+    {
+        $html = str_repeat('<div>', 200_000);
+        $user = User::factory()->create();
+        $account = MailAccount::factory()->create(['user_id' => $user->id]);
+        Email::factory()->create(['mail_account_id' => $account->id, 'body_html' => $html]);
+
+        $start = microtime(true);
+        $response = $this->actingAs($user)->get(route('triage.index'));
+
+        $this->assertLessThan(10.0, microtime(true) - $start);
+        $response->assertOk();
+        $response->assertSee('sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"', false);
+        $response->assertSee('&lt;base target=&quot;_blank&quot;&gt;&lt;/head&gt;&lt;body&gt;&lt;div&gt;', false);
+    }
+
     public function test_text_outside_ascii_survives(): void
     {
         $mail = $this->mail('inbox.panel', '<meta charset="iso-8859-1"><p>Café, 5 € “quoted”</p>');
