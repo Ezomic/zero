@@ -54,8 +54,7 @@ class MailFrameTest extends TestCase
     #[DataProvider('views')]
     public function test_the_mail_follows_a_closed_head_untouched(string $view): void
     {
-        $mail = '</head><head><meta http-equiv="Content-Security-Policy" content="script-src *">'
-            .'<base target="_self" href="https://example.test/"></head><body>'
+        $mail = '</head><head><base target="_self" href="https://example.test/"></head><body>'
             .'<a href="javascript:alert(1)" target="_self">Café &amp; "quotes"</a>';
 
         $this->assertSame(self::HEAD.$mail, $this->frame($view, $mail)->getAttribute('srcdoc'));
@@ -64,10 +63,54 @@ class MailFrameTest extends TestCase
     public function test_a_mail_cannot_declare_a_shadow_root_the_page_could_not_reach(): void
     {
         $srcdoc = $this->frame('inbox.panel', '<template shadowrootmode="closed"><a href="x">x</a></template>'
-            .'<template ShadowRootMode=open></template><template shadowroot="closed"></template>')->getAttribute('srcdoc');
+            .'<template ShadowRootMode=open></template>')->getAttribute('srcdoc');
 
-        $this->assertDoesNotMatchRegularExpression('/(?<!data-)shadowroot/i', (string) $srcdoc);
-        $this->assertSame(3, substr_count((string) $srcdoc, 'data-shadowroot'));
+        $this->assertSame(
+            self::HEAD.'<template data-shadowrootmode="closed"><a href="x">x</a></template>'
+                .'<template data-shadowrootmode=open></template>',
+            $srcdoc,
+        );
+    }
+
+    public function test_a_newsletter_that_mentions_a_shadow_root_is_left_alone(): void
+    {
+        $mail = '<p>Using ShadowRoot, shadowroot and meta tags: &lt;meta&gt;</p>'
+            .'<a href="https://developer.example.test/docs/ShadowRoot?topic=shadowroot">ShadowRoot</a>';
+
+        $this->assertSame(self::HEAD.$mail, $this->frame('inbox.panel', $mail)->getAttribute('srcdoc'));
+    }
+
+    public function test_svg_metadata_is_not_taken_for_a_meta_tag(): void
+    {
+        $mail = '<svg><metadata>made by hand</metadata><rect width="1" height="1"/></svg>';
+
+        $this->assertSame(self::HEAD.$mail, $this->frame('inbox.panel', $mail)->getAttribute('srcdoc'));
+    }
+
+    /** @return array<string, array{string}> */
+    public static function referrerOverrides(): array
+    {
+        return [
+            'meta' => ['<meta name="referrer" content="unsafe-url">'],
+            'meta in capitals' => ['<META NAME="REFERRER" CONTENT="unsafe-url">'],
+            'meta spelled with entities' => ['<meta name="refe&#114;rer" content="unsafe&#45;url">'],
+            'meta with a slash for a space' => ['<meta/name="referrer"/content="unsafe-url">'],
+            'meta refresh' => ['<meta http-equiv="refresh" content="0;url=https://example.test/">'],
+            'attribute on an image' => ['<img referrerPolicy="unsafe-url" src="https://example.test/a.png">'],
+            'attribute on a stylesheet' => ['<link rel="stylesheet" referrerpolicy=unsafe-url href="https://example.test/a.css">'],
+        ];
+    }
+
+    #[DataProvider('referrerOverrides')]
+    public function test_a_mail_cannot_change_what_is_sent_while_it_loads(string $mail): void
+    {
+        $srcdoc = (string) $this->frame('inbox.panel', $mail)->getAttribute('srcdoc');
+        $document = HTMLDocument::createFromString($srcdoc, LIBXML_NOERROR, 'UTF-8');
+
+        $this->assertStringStartsWith(self::HEAD, $srcdoc);
+        // Only the two from our own head.
+        $this->assertCount(2, $document->querySelectorAll('meta'));
+        $this->assertCount(0, $document->querySelectorAll('[referrerpolicy]'));
     }
 
     /** @return array<string, array{string}> */

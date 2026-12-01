@@ -5,7 +5,7 @@
 const ALLOWED_SCHEMES = ['http', 'https', 'mailto', 'tel', 'sms', 'webcal'];
 const MATHML = 'http://www.w3.org/1998/Math/MathML';
 const FRAGMENT = 'about:srcdoc#';
-const CANDIDATES = 'a, area, base, iframe, frame, meta, animate, set, math, math *';
+const CANDIDATES = 'a, area, base, iframe, frame, animate, set, math, math *';
 
 // A mail can name an element "URL" or "querySelectorAll" and so replace that
 // property on its document, which is why the originals are borrowed.
@@ -49,18 +49,6 @@ const makeLinkSafe = (link) => {
     link.setAttribute('rel', 'noopener noreferrer');
 };
 
-// A policy applies the moment its meta element is inserted and outlives it, so a
-// mail's referrer policy is overruled by inserting ours in its place.
-const overruleReferrer = (meta) => {
-    if (meta.getAttribute('name')?.toLowerCase() !== 'referrer' || meta.getAttribute('content') === 'no-referrer') {
-        return;
-    }
-
-    const replacement = meta.cloneNode();
-    replacement.setAttribute('content', 'no-referrer');
-    meta.replaceWith(replacement);
-};
-
 const neutralise = (element) => {
     const name = element.localName;
 
@@ -73,12 +61,6 @@ const neutralise = (element) => {
         }
     } else if (name === 'iframe' || name === 'frame') {
         element.remove();
-    } else if (name === 'meta') {
-        if (element.getAttribute('http-equiv')?.trim().toLowerCase() === 'refresh') {
-            element.remove();
-        } else {
-            overruleReferrer(element);
-        }
     } else if (name === 'animate' || name === 'set') {
         // An animated href or target changes where a link goes without
         // changing the attribute checked above.

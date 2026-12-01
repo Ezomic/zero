@@ -106,10 +106,9 @@ describe('links in a mail', () => {
 });
 
 describe('the rest of a mail', () => {
-    it('loses frames, a refresh and animations that retarget a link', () => {
+    it('loses frames and animations that retarget a link', () => {
         const doc = guarded(`
             <iframe srcdoc="x"></iframe>
-            <meta http-equiv=" Refresh " content="0;url=https://x.test/">
             <svg><a href="https://x.test/">
                 <set attributeName="target" to="_self"></set>
                 <animate attributeName="xlink:href" values="https://y.test/"></animate>
@@ -117,7 +116,7 @@ describe('the rest of a mail', () => {
             </a></svg>
         `);
 
-        expect(doc.querySelectorAll('iframe, meta[http-equiv], set')).toHaveLength(0);
+        expect(doc.querySelectorAll('iframe, set')).toHaveLength(0);
         expect([...doc.querySelectorAll('animate')].map((a) => a.getAttribute('attributeName'))).toEqual(['opacity']);
     });
 
@@ -125,13 +124,6 @@ describe('the rest of a mail', () => {
         const doc = guarded('<base href="zoommtg://x.test/"><base href="https://x.test/mail/"><a href="join">x</a>');
 
         expect([...doc.querySelectorAll('base')].map((b) => b.getAttribute('href'))).toEqual([null, 'https://x.test/mail/']);
-    });
-
-    it('cannot loosen the referrer policy', async () => {
-        const doc = guarded('<meta name="Referrer" content="unsafe-url">');
-        await tick();
-
-        expect([...doc.querySelectorAll('meta[name]')].map((m) => m.getAttribute('content'))).toEqual(['no-referrer']);
     });
 
     it('cannot hide the document methods behind element names', () => {

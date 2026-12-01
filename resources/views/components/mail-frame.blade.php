@@ -8,8 +8,17 @@
         .'<base target="_blank">'
         .'</head><body>';
 
-    // A shadow root declared in the mail would hide links from the page.
-    $mail = str_ireplace('shadowroot', 'data-shadowroot', $html);
+    // Plain renames, so that three things in a mail do nothing: a shadow root,
+    // which would hide links from the page, and its own meta tags and
+    // referrerpolicy attributes, which apply while it loads and could send the
+    // app's address to a remote image.
+    // The last pair gives SVG its metadata element back: renamed, it would
+    // never close and would swallow the drawing after it.
+    $mail = str_ireplace(
+        ['shadowrootmode', '<meta', 'referrerpolicy', '<data-metadata'],
+        ['data-shadowrootmode', '<data-meta', 'data-referrerpolicy', '<metadata'],
+        $html,
+    );
 @endphp
 
 {{-- The only place mail HTML is rendered. The server never parses it.
