@@ -25,8 +25,9 @@ class TriagePreviewTest extends TestCase
 
         $response->assertOk();
         $response->assertDontSee('<img src=x onerror=', false);
-        $response->assertSee('srcdoc="&lt;p&gt;Hi&lt;/p&gt;&lt;img src=x onerror=&quot;alert(document.cookie)&quot;&gt;"', false);
-        $response->assertSee('sandbox="allow-same-origin"', false);
+        $response->assertSee('&lt;p&gt;Hi&lt;/p&gt;&lt;img src=x onerror=&quot;alert(document.cookie)&quot;&gt;"', false);
+        $response->assertSee('sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"', false);
+        $response->assertDontSee('allow-scripts', false);
     }
 
     public function test_text_body_is_escaped_when_there_is_no_html(): void

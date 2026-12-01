@@ -1,6 +1,9 @@
 import Alpine from 'alpinejs';
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
+import { watchMailFrames } from './mail-frame';
+
+watchMailFrames();
 
 window.Alpine = Alpine;
 Alpine.start();
