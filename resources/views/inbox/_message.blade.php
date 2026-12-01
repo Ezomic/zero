@@ -45,13 +45,7 @@
 
         @if ($message->body_html)
             <div class="msg-body" style="padding-top:0; border-top:none;">
-                <iframe
-                    srcdoc="{{ $message->body_html }}"
-                    sandbox="allow-same-origin"
-                    referrerpolicy="no-referrer"
-                    style="min-height:120px;"
-                    onload="this.style.height = (this.contentDocument.documentElement.scrollHeight + 16) + 'px'"
-                ></iframe>
+                <x-mail-frame :html="$message->body_html" />
             </div>
         @elseif ($message->body_text)
             <div class="msg-body" style="padding-top:0; border-top:none; white-space:pre-wrap;">{{ $message->body_text }}</div>

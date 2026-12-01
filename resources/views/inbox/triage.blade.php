@@ -60,13 +60,7 @@
 
                 <div class="triage-preview">
                     @if ($email->body_html)
-                        <iframe
-                            srcdoc="{{ $email->body_html }}"
-                            sandbox="allow-same-origin"
-                            referrerpolicy="no-referrer"
-                            style="width:100%; border:none; min-height:120px;"
-                            onload="this.style.height = (this.contentDocument.documentElement.scrollHeight + 16) + 'px'"
-                        ></iframe>
+                        <x-mail-frame :html="$email->body_html" />
                     @else
                         {!! nl2br(e($email->body_text ?: '(no preview available)')) !!}
                     @endif
