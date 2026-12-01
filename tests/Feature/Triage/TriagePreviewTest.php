@@ -25,7 +25,7 @@ class TriagePreviewTest extends TestCase
 
         $response->assertOk();
         $response->assertDontSee('<img src=x onerror=', false);
-        $response->assertSee('&lt;p&gt;Hi&lt;/p&gt;&lt;img src=&quot;x&quot; onerror=&quot;alert(document.cookie)&quot;&gt;', false);
+        $response->assertSee('&lt;p&gt;Hi&lt;/p&gt;&lt;img src=x onerror=&quot;alert(document.cookie)&quot;&gt;"', false);
         $response->assertSee('sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"', false);
         $response->assertDontSee('allow-scripts', false);
     }

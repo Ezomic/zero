@@ -4,15 +4,18 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "test": "vitest run"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",
         "alpinejs": "^3.4.2",
         "concurrently": "^9.0.1",
+        "jsdom": "^27.4.0",
         "laravel-vite-plugin": "^3.1",
         "tailwindcss": "^4.0.0",
-        "vite": "^8.0.0"
+        "vite": "^8.0.0",
+        "vitest": "^4.1.12"
     },
     "dependencies": {
         "laravel-echo": "^2.3.7",
