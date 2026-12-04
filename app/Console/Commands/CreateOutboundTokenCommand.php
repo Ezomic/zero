@@ -14,8 +14,7 @@ class CreateOutboundTokenCommand extends Command
 
     public function handle(): int
     {
-        $name = $this->argument('name');
-        assert(is_string($name));
+        $name = (string) $this->argument('name');
         $account = MailAccount::find((int) $this->option('account'));
 
         if ($account === null || ! $account->is_active) {

@@ -13,9 +13,7 @@ class RevokeOutboundTokenCommand extends Command
 
     public function handle(): int
     {
-        $name = $this->argument('name');
-        assert(is_string($name));
-        $token = OutboundToken::where('name', $name)->first();
+        $token = OutboundToken::where('name', (string) $this->argument('name'))->first();
 
         if ($token === null) {
             $this->components->error('No token with that name.');

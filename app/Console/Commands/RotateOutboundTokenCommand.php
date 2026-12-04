@@ -13,9 +13,7 @@ class RotateOutboundTokenCommand extends Command
 
     public function handle(): int
     {
-        $name = $this->argument('name');
-        assert(is_string($name));
-        $token = OutboundToken::where('name', $name)->first();
+        $token = OutboundToken::where('name', (string) $this->argument('name'))->first();
 
         if ($token === null || $token->isRevoked()) {
             $this->components->error('No active token with that name. A revoked token cannot be rotated; create a new one.');
