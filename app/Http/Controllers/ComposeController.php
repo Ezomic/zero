@@ -95,10 +95,6 @@ class ComposeController extends Controller
 
         abort_unless($message->canBeReopened(), 404);
 
-        if ($message->acknowledged_at === null) {
-            $message->forceFill(['acknowledged_at' => now()])->save();
-        }
-
         return [
             ...$this->emptyPrefill(),
             'mail_account_id' => $message->mail_account_id,

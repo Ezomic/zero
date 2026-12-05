@@ -296,6 +296,68 @@ class UndoTest extends TestCase
         Storage::disk('outgoing')->assertMissing($path);
     }
 
+    private function failed(): OutgoingMessage
+    {
+        $this->fakeSmtp('boom');
+        $message = $this->hold();
+        $this->travel(11)->seconds();
+        $this->runJob($message);
+        $this->assertSame(OutgoingMessage::FAILED, $message->fresh()->status);
+
+        return $message;
+    }
+
+    private function failureCards(): int
+    {
+        return count($this->actingAs($this->user)->getJson(route('outgoing.index'))->json('messages'));
+    }
+
+    public function test_opening_the_composer_for_a_failed_message_does_not_clear_its_card(): void
+    {
+        $message = $this->failed();
+
+        $this->actingAs($this->user)
+            ->get(route('compose.create', ['restore' => $message->id]))
+            ->assertOk()
+            ->assertSee('Lunch');
+
+        $this->assertNull($message->fresh()->acknowledged_at);
+        $this->assertSame(1, $this->failureCards());
+    }
+
+    public function test_reopening_a_failed_message_clears_its_card_and_points_at_the_composer(): void
+    {
+        $message = $this->failed();
+
+        $this->actingAs($this->user)
+            ->postJson(route('outgoing.reopen', $message->id))
+            ->assertOk()
+            ->assertExactJson(['restore_url' => route('compose.create', ['restore' => $message->id])]);
+
+        $this->assertNotNull($message->fresh()->acknowledged_at);
+        $this->assertSame(0, $this->failureCards());
+    }
+
+    public function test_reopen_only_takes_a_post(): void
+    {
+        $message = $this->failed();
+
+        $this->actingAs($this->user)->get("/outgoing/{$message->id}/reopen")->assertMethodNotAllowed();
+        $this->assertNull($message->fresh()->acknowledged_at);
+    }
+
+    public function test_reopen_refuses_another_users_message_and_one_still_in_flight(): void
+    {
+        $other = User::factory()->create();
+        MailAccount::factory()->create(['user_id' => $other->id]);
+        $theirs = $this->hold($other);
+        $held = $this->hold();
+
+        $this->actingAs($this->user)->postJson(route('outgoing.reopen', $theirs->id))->assertNotFound();
+        $this->actingAs($this->user)->postJson(route('outgoing.reopen', $held->id))->assertNotFound();
+        $this->assertNull($held->fresh()->acknowledged_at);
+    }
+
     public function test_a_message_still_in_flight_cannot_be_dismissed(): void
     {
         $message = $this->hold();

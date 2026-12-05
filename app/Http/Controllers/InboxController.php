@@ -202,11 +202,6 @@ class InboxController extends Controller
                     // Leave the body empty — the view falls back gracefully.
                 }
             }
-
-            if (! $message->is_read) {
-                $message->update(['is_read' => true]);
-                $this->queueMirror->handle($message, 'mark_read');
-            }
         }
 
         $availableFolders = $this->foldersFor($email->mail_account_id);
@@ -301,6 +296,24 @@ class InboxController extends Controller
         $this->threadEmails($email)->update(['is_archived' => true]);
 
         return redirect()->route('inbox.index')->with('status', 'Conversation muted — later replies will be archived.');
+    }
+
+    /**
+     * Opening a conversation marks it read through this POST, sent by the page
+     * once the reading pane is shown. It is not a side effect of the GETs that
+     * render the pane, because mail HTML in the same-origin frame can make the
+     * browser send those GETs with the owner's session (ZERO-141).
+     */
+    public function markRead(Email $email): JsonResponse
+    {
+        $this->authorizeOwnership($email);
+
+        foreach ($email->threadMessages()->where('is_read', false)->get() as $message) {
+            $message->update(['is_read' => true]);
+            $this->queueMirror->handle($message, 'mark_read');
+        }
+
+        return response()->json(['read' => true]);
     }
 
     public function markUnread(Email $email): RedirectResponse

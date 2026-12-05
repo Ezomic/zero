@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { guardMailDocument, watchMailFrames } from '../../resources/js/mail-frame';
+import { guardMailDocument, hasRemoteContent, watchMailFrames } from '../../resources/js/mail-frame';
 
 const mail = (html) => {
     const doc = document.implementation.createHTMLDocument('mail');
@@ -221,5 +221,101 @@ describe('mail frames on the page', () => {
         load(element, mail(''), 'https://x.test/');
 
         expect(element.hasAttribute('inert')).toBe(true);
+    });
+});
+
+describe('remote content in a mail', () => {
+    it.each([
+        '<img src="https://tracker.example/p.gif">',
+        '<img src="//tracker.example/p.gif">',
+        '<img srcset="a.png 1x, https://x.test/b.png 2x">',
+        '<table background="http://x.test/bg.png"></table>',
+        '<video poster="https://x.test/p.png"></video>',
+        '<link rel="stylesheet" href="https://x.test/s.css">',
+        '<svg><image href="https://x.test/i.png"></image></svg>',
+        '<p style="background: url( \'https://x.test/bg.png\')">x</p>',
+        '<style>@import "https://x.test/s.css";</style>',
+        '<style>p { background: url(//x.test/bg.png) }</style>',
+    ])('is noticed in %s', (html) => {
+        expect(hasRemoteContent(mail(html))).toBe(true);
+    });
+
+    it.each([
+        '<p>Plain text with a link to <a href="https://x.test/">x</a></p>',
+        '<img src="data:image/png;base64,AAAA">',
+        '<p style="color: red">x</p>',
+        '<style>p { color: red }</style>',
+    ])('is not claimed for %s', (html) => {
+        expect(hasRemoteContent(mail(html))).toBe(false);
+    });
+});
+
+describe('loading remote content', () => {
+    const POLICY = "default-src 'none'; img-src data:";
+    const REMOTE = "default-src 'none'; img-src https: data:";
+
+    const setUp = (html) => {
+        const notice = document.createElement('div');
+        notice.setAttribute('data-mail-remote', '');
+        notice.hidden = true;
+        notice.appendChild(document.createElement('button'));
+
+        const element = document.createElement('iframe');
+        element.setAttribute('data-mail-frame', '');
+        element.setAttribute('inert', '');
+        element.dataset.policy = POLICY;
+        element.dataset.remotePolicy = REMOTE;
+        element.setAttribute('srcdoc', `<meta http-equiv="Content-Security-Policy" content="${POLICY}">${html}`);
+        document.body.append(notice, element);
+
+        const doc = mail(html);
+        vi.spyOn(Document.prototype, 'URL', 'get').mockImplementation(function () {
+            return this === doc ? 'about:srcdoc' : 'about:blank';
+        });
+        Object.defineProperty(element, 'contentDocument', { configurable: true, get: () => doc });
+
+        return { notice, element };
+    };
+
+    beforeEach(() => {
+        vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        document.body.replaceChildren();
+    });
+
+    it('is offered only when the mail has some', async () => {
+        watchMailFrames();
+        const plain = setUp('<p>hi</p>');
+        const remote = setUp('<img src="https://x.test/p.gif"><p content="' + POLICY + '">x</p>');
+        await tick();
+
+        plain.element.dispatchEvent(new Event('load'));
+        remote.element.dispatchEvent(new Event('load'));
+
+        expect(plain.notice.hidden).toBe(true);
+        expect(remote.notice.hidden).toBe(false);
+    });
+
+    it('re-renders the frame under the remote policy, swapping only the policy the server wrote', async () => {
+        watchMailFrames();
+        const { notice, element } = setUp('<p data-x="content=&quot;' + POLICY + '&quot;"><img src="https://x.test/p.gif"></p>');
+        await tick();
+        element.dispatchEvent(new Event('load'));
+        const before = element.srcdoc;
+
+        notice.querySelector('button').click();
+
+        expect(notice.hidden).toBe(true);
+        expect(element.hasAttribute('inert')).toBe(true);
+        expect(element.srcdoc).toBe(before.replace(`content="${POLICY}"`, `content="${REMOTE}"`));
+        expect(element.srcdoc.startsWith(`<meta http-equiv="Content-Security-Policy" content="${REMOTE}">`)).toBe(true);
+        expect(element.srcdoc.split(POLICY)).toHaveLength(2);
+
+        element.dispatchEvent(new Event('load'));
+
+        expect(notice.hidden).toBe(true);
     });
 });

@@ -59,8 +59,9 @@
             }
 
             if (item.status === 'failed') {
-                const reopen = el('a', 'btn sm primary', 'Reopen');
-                reopen.href = item.restore_url;
+                const reopen = el('button', 'btn sm primary', 'Reopen');
+                reopen.type = 'button';
+                reopen.addEventListener('click', () => reopenFailed(item, reopen));
                 actions.append(reopen);
 
                 const dismiss = el('button', 'btn sm ghost', 'Dismiss');
@@ -89,6 +90,17 @@
             });
 
             stack.replaceChildren(...cards);
+        }
+
+        function reopenFailed(item, button) {
+            button.disabled = true;
+            request(item.reopen_url, 'POST')
+                .then((response) => {
+                    if (!response.ok) throw new Error('reopen failed');
+                    return response.json();
+                })
+                .then((body) => { window.location.href = body.restore_url; })
+                .catch(() => { button.disabled = false; });
         }
 
         function undoSend(item, button) {

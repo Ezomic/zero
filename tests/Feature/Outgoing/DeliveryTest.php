@@ -221,6 +221,7 @@ class DeliveryTest extends TestCase
         $this->assertSame('failed', $row['status']);
         $this->assertStringContainsString('Connection refused', $row['error']);
         $this->assertSame(route('compose.create', ['restore' => $message->id]), $row['restore_url']);
+        $this->assertSame(route('outgoing.reopen', $message->id), $row['reopen_url']);
     }
 
     public function test_a_gmail_error_response_is_recorded(): void
