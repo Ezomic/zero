@@ -118,6 +118,18 @@
                 row?.classList.add('selected');
             }
 
+            // Rendering a thread never marks it read: mail in the frame can
+            // request those pages too (ZERO-141). Showing it to the person does.
+            function markRead(emailId) {
+                fetch(`/emails/${emailId}/read`, {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                }).catch(() => {});
+            }
+
             function openThread(emailId, href, pushUrl) {
                 fetch(`/emails/${emailId}/panel`, { headers: { 'Accept': 'text/html' } })
                     .then((r) => {
@@ -127,6 +139,7 @@
                     .then((html) => {
                         pane.innerHTML = html;
                         markSelected(emailId);
+                        markRead(emailId);
                         // On mobile the panes stack; this reveals the reading card.
                         pane.closest('.inbox-grid')?.classList.add('has-open-thread');
                         if (pushUrl) {
@@ -152,6 +165,9 @@
             };
 
             window.addEventListener('popstate', () => location.reload());
+
+            const openedId = @json($openThread ? $openThread['email']->id : null);
+            if (openedId !== null) markRead(openedId);
         })();
     </script>
 @endsection

@@ -20,8 +20,12 @@ class MailFrameTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const POLICY = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; form-action 'none'";
+
+    private const REMOTE_POLICY = "default-src 'none'; img-src data: https: http:; style-src 'unsafe-inline' https: http:; font-src data: https: http:; media-src https: http:; form-action 'none'";
+
     private const HEAD = '<!DOCTYPE html><html><head>'
-        .'<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; frame-src \'none\'; object-src \'none\'; form-action \'none\'">'
+        .'<meta http-equiv="Content-Security-Policy" content="'.self::POLICY.'">'
         .'<meta name="referrer" content="no-referrer">'
         .'<base target="_blank">'
         .'</head><body>';
@@ -49,6 +53,30 @@ class MailFrameTest extends TestCase
         $this->assertTrue($frame->hasAttribute('data-mail-frame'));
         $this->assertFalse($frame->hasAttribute('onload'));
         $this->assertSame('no-referrer', $frame->getAttribute('referrerpolicy'));
+    }
+
+    /**
+     * A relative or absolute URL on this app would be requested with the
+     * owner's session cookie (ZERO-141), and a remote one tells the sender the
+     * mail was opened. Neither loads until the person asks.
+     */
+    #[DataProvider('views')]
+    public function test_nothing_outside_the_mail_loads_until_asked(string $view): void
+    {
+        $frame = $this->frame($view, '<img src="/emails/1/panel"><p style="background:url(/compose?restore=1)">x</p>');
+
+        $this->assertSame(self::POLICY, $frame->getAttribute('data-policy'));
+        $this->assertSame(self::REMOTE_POLICY, $frame->getAttribute('data-remote-policy'));
+        $this->assertStringStartsWith(self::HEAD, $frame->getAttribute('srcdoc'));
+
+        foreach (['img-src', 'style-src', 'font-src'] as $directive) {
+            preg_match("/{$directive} ([^;]*)/", self::POLICY, $sources);
+            $this->assertDoesNotMatchRegularExpression("/'self'|https?:|\*/", $sources[1], $directive);
+        }
+
+        $notice = $frame->previousElementSibling;
+        $this->assertTrue($notice?->hasAttribute('data-mail-remote'));
+        $this->assertTrue($notice->hasAttribute('hidden'));
     }
 
     #[DataProvider('views')]

@@ -20,7 +20,7 @@ class ListOutgoingStatus
     private const DELAYED_AFTER_SECONDS = 20;
 
     /**
-     * @return list<array{id: int, status: string, subject: string, to: string, seconds_left: int, delayed: bool, error: ?string, undo_url: string, dismiss_url: string, restore_url: string}>
+     * @return list<array{id: int, status: string, subject: string, to: string, seconds_left: int, delayed: bool, error: ?string, undo_url: string, dismiss_url: string, restore_url: string, reopen_url: string}>
      */
     public function handle(User $user): array
     {
@@ -37,7 +37,7 @@ class ListOutgoingStatus
         return array_values($messages->all());
     }
 
-    /** @return array{id: int, status: string, subject: string, to: string, seconds_left: int, delayed: bool, error: ?string, undo_url: string, dismiss_url: string, restore_url: string} */
+    /** @return array{id: int, status: string, subject: string, to: string, seconds_left: int, delayed: bool, error: ?string, undo_url: string, dismiss_url: string, restore_url: string, reopen_url: string} */
     protected function present(OutgoingMessage $message): array
     {
         $held = $message->status === OutgoingMessage::HELD;
@@ -55,6 +55,7 @@ class ListOutgoingStatus
             'undo_url' => route('outgoing.undo', $message->id),
             'dismiss_url' => route('outgoing.dismiss', $message->id),
             'restore_url' => route('compose.create', ['restore' => $message->id]),
+            'reopen_url' => route('outgoing.reopen', $message->id),
         ];
     }
 }

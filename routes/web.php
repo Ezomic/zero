@@ -52,6 +52,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/emails/{email}/unarchive', [InboxController::class, 'unarchive'])->name('inbox.unarchive');
     Route::post('/emails/{email}/star', [InboxController::class, 'toggleStar'])->name('inbox.toggleStar');
     Route::post('/emails/{email}/mute', [InboxController::class, 'toggleMute'])->name('inbox.toggleMute');
+    Route::post('/emails/{email}/read', [InboxController::class, 'markRead'])->name('inbox.markRead');
     Route::post('/emails/{email}/mark-unread', [InboxController::class, 'markUnread'])->name('inbox.markUnread');
     Route::post('/emails/{email}/move', [InboxController::class, 'move'])->name('inbox.move');
     Route::delete('/emails/{email}', [InboxController::class, 'destroy'])->name('inbox.destroy');
@@ -97,6 +98,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/outgoing', [OutgoingMessageController::class, 'index'])->name('outgoing.index');
     Route::post('/outgoing/{outgoing}/undo', [OutgoingMessageController::class, 'undo'])->whereNumber('outgoing')->name('outgoing.undo');
+    Route::post('/outgoing/{outgoing}/reopen', [OutgoingMessageController::class, 'reopen'])->whereNumber('outgoing')->name('outgoing.reopen');
     Route::delete('/outgoing/{outgoing}', [OutgoingMessageController::class, 'dismiss'])->whereNumber('outgoing')->name('outgoing.dismiss');
 
     Route::get('/drafts', [DraftController::class, 'index'])->name('drafts.index');

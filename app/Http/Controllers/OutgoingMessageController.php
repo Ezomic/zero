@@ -37,6 +37,24 @@ class OutgoingMessageController extends Controller
         return response()->json(['restore_url' => route('compose.create', ['restore' => $message->id])]);
     }
 
+    /**
+     * Reopening a failed message is what clears its "Not sent" card. It is a
+     * POST rather than a side effect of the composer's GET, which mail in the
+     * same-origin frame could request (ZERO-141).
+     */
+    public function reopen(int $outgoing): JsonResponse
+    {
+        $message = $this->own($outgoing);
+
+        abort_unless($message->canBeReopened(), 404);
+
+        if ($message->acknowledged_at === null) {
+            $message->forceFill(['acknowledged_at' => now()])->save();
+        }
+
+        return response()->json(['restore_url' => route('compose.create', ['restore' => $message->id])]);
+    }
+
     public function dismiss(int $outgoing, PurgeOutgoingMessages $purge): Response|JsonResponse
     {
         $message = $this->own($outgoing);

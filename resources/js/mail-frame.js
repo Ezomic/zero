@@ -95,8 +95,38 @@ export const guardMailDocument = (doc) => {
     return sweep;
 };
 
+const REMOTE_URL = /(^|[\s,])(https?:)?\/\//i;
+const REMOTE_CSS = /url\(\s*['"]?\s*(https?:)?\/\/|@import/i;
+const URL_ATTRIBUTES = ['src', 'srcset', 'background', 'poster', 'href'];
+
+// Only decides whether to offer "Load them"; the frame's CSP is what blocks.
+export const hasRemoteContent = (doc) =>
+    [...findAll(doc, '[src], [srcset], [background], [poster], link[href], image[href]')].some((element) =>
+        URL_ATTRIBUTES.some((attribute) => REMOTE_URL.test(element.getAttribute(attribute) ?? '')),
+    ) ||
+    [...findAll(doc, 'style, [style]')].some((element) =>
+        REMOTE_CSS.test((element.localName === 'style' ? element.textContent : element.getAttribute('style')) ?? ''),
+    );
+
 const watchFrame = (frame) => {
     const sweeps = new WeakMap();
+    const notice = frame.previousElementSibling?.hasAttribute('data-mail-remote') ? frame.previousElementSibling : null;
+    let remoteLoaded = false;
+
+    const offerRemote = (doc) => {
+        if (notice && !remoteLoaded) {
+            notice.hidden = !hasRemoteContent(doc);
+        }
+    };
+
+    // The policy is the first thing in srcdoc, written by the server, so the
+    // first match is that one and never something in the mail.
+    notice?.querySelector('button')?.addEventListener('click', () => {
+        remoteLoaded = true;
+        notice.hidden = true;
+        frame.setAttribute('inert', '');
+        frame.srcdoc = frame.srcdoc.replace(`content="${frame.dataset.policy}"`, `content="${frame.dataset.remotePolicy}"`);
+    });
 
     // The frame starts inert and stays so until its mail is guarded.
     const attach = () => {
@@ -138,6 +168,7 @@ const watchFrame = (frame) => {
 
         if (doc) {
             sweeps.get(doc)();
+            offerRemote(doc);
             fit(doc);
         }
     });
@@ -152,6 +183,7 @@ const watchFrame = (frame) => {
                 requestAnimationFrame(poll);
             }
         } else if (read(doc, 'readyState') === 'complete') {
+            offerRemote(doc);
             fit(doc);
         }
     };

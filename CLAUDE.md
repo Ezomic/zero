@@ -65,7 +65,8 @@ Plist files live in `~/Library/LaunchAgents/`. Logs in `~/Library/Logs/` as
 | Route | Name | Notes |
 |---|---|---|
 | `GET /` | `inbox.index` | Unified inbox, thread-collapsed, paginated 25/page |
-| `GET /emails/{email}` | `inbox.show` | Full thread view; lazily fetches bodies on open |
+| `GET /emails/{email}` | `inbox.show` | Full thread view; lazily fetches bodies on open. Never marks read: mail in the same-origin frame can request it (ZERO-141) |
+| `POST /emails/{email}/read` | `inbox.markRead` | Marks the thread read; sent by the inbox page once a thread is shown |
 | `POST /emails/{email}/archive` | `inbox.archive` | Archives whole thread |
 | `POST /emails/{email}/mark-unread` | `inbox.markUnread` | Marks thread unread |
 | `POST /emails/{email}/move` | `inbox.move` | Moves thread to another folder |
@@ -79,6 +80,7 @@ Plist files live in `~/Library/LaunchAgents/`. Logs in `~/Library/Logs/` as
 | `GET /compose?restore={id}` | `compose.create` | Reopen a taken-back or failed message with its attachments |
 | `GET /outgoing` | `outgoing.index` | JSON status of the user's held, sending, just-sent and failed messages (the status strip polls it) |
 | `POST /outgoing/{id}/undo` | `outgoing.undo` | Take a held message back; 409 once the hold has passed |
+| `POST /outgoing/{id}/reopen` | `outgoing.reopen` | Clears a failed message's card and returns its composer URL (the Reopen button) |
 | `DELETE /outgoing/{id}` | `outgoing.dismiss` | Discard a failed or taken-back message and its attachments |
 | `GET /drafts` | `drafts.index` | Draft list |
 | `POST /drafts` | `drafts.autosave` | Auto-save draft from compose |
