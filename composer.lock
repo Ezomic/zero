@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4fb7da6ac81edc4571cd9ff5d5653455",
+    "content-hash": "bb11e3b84c2d943b56324128977c8c9b",
     "packages": [
         {
             "name": "brick/math",
@@ -8785,16 +8785,16 @@
         },
         {
             "name": "thijssensoftware/flare-client",
-            "version": "0.3.8",
+            "version": "0.4.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Ezomic/flare-client.git",
-                "reference": "2c9424cc4a40698f215a51d454e5ff3d62e6d820"
+                "reference": "32cb4bbbb6f275bf0802b51fd720de49ca5cfa90"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Ezomic/flare-client/zipball/2c9424cc4a40698f215a51d454e5ff3d62e6d820",
-                "reference": "2c9424cc4a40698f215a51d454e5ff3d62e6d820",
+                "url": "https://api.github.com/repos/Ezomic/flare-client/zipball/32cb4bbbb6f275bf0802b51fd720de49ca5cfa90",
+                "reference": "32cb4bbbb6f275bf0802b51fd720de49ca5cfa90",
                 "shasum": ""
             },
             "require": {
@@ -8856,23 +8856,23 @@
             ],
             "description": "Reports exceptions, failed jobs and failed scheduled tasks to flare.",
             "support": {
-                "source": "https://github.com/Ezomic/flare-client/tree/0.3.8",
+                "source": "https://github.com/Ezomic/flare-client/tree/0.4.1",
                 "issues": "https://github.com/Ezomic/flare-client/issues"
             },
-            "time": "2026-10-11T17:40:07+00:00"
+            "time": "2026-12-04T18:27:03+00:00"
         },
         {
             "name": "thijssensoftware/id-client",
-            "version": "0.4.2",
+            "version": "0.4.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Ezomic/id-client.git",
-                "reference": "8b2f22059817b840d20e428404180bb3ad69ff20"
+                "reference": "302e0049840d69ea61edb6ad2f8a0f568b5780eb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Ezomic/id-client/zipball/8b2f22059817b840d20e428404180bb3ad69ff20",
-                "reference": "8b2f22059817b840d20e428404180bb3ad69ff20",
+                "url": "https://api.github.com/repos/Ezomic/id-client/zipball/302e0049840d69ea61edb6ad2f8a0f568b5780eb",
+                "reference": "302e0049840d69ea61edb6ad2f8a0f568b5780eb",
                 "shasum": ""
             },
             "require": {
@@ -8916,10 +8916,10 @@
             ],
             "description": "Client for signing in workflow apps against Thijssensoftware ID (SSO).",
             "support": {
-                "source": "https://github.com/Ezomic/id-client/tree/v0.4.2",
+                "source": "https://github.com/Ezomic/id-client/tree/v0.4.3",
                 "issues": "https://github.com/Ezomic/id-client/issues"
             },
-            "time": "2026-11-04T21:47:21+00:00"
+            "time": "2026-12-04T18:27:07+00:00"
         },
         {
             "name": "thijssensoftware/request-id",
