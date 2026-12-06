@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\Mail\CreateCalendarEvent;
 use App\Exceptions\CalendarUnavailableException;
 use App\Models\Email;
+use App\Support\AppTimezone;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,8 +24,7 @@ class CalendarEventController extends Controller
             'description' => ['nullable', 'string'],
         ]);
 
-        $configuredTimezone = config('app.timezone');
-        $timezone = $request->string('timezone')->toString() ?: (is_string($configuredTimezone) ? $configuredTimezone : 'UTC');
+        $timezone = $request->string('timezone')->toString() ?: AppTimezone::display();
 
         try {
             $event = $createEvent->handle(

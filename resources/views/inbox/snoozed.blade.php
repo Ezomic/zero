@@ -32,7 +32,7 @@
                                 <span class="acct-dot" style="background:{{ $email->mailAccount?->color }}"></span>
                                 {{ $email->mailAccount?->email_address }}
                             </span>
-                            <span title="{{ $email->snoozed_until?->timezone(\App\Support\AppTimezone::name())->format('D j M Y, H:i') }}">
+                            <span title="{{ \App\Support\AppTimezone::local($email->snoozed_until)?->format('D j M Y, H:i') }}">
                                 Back {{ $email->snoozed_until?->diffForHumans() }}
                             </span>
                         </div>

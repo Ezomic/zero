@@ -14,8 +14,8 @@
             {{ $total }} message{{ $total === 1 ? '' : 's' }}
             @if ($unread > 0) &middot; {{ $unread }} unread @endif
             @if ($firstSeen && $lastSeen)
-                &middot; {{ \Illuminate\Support\Carbon::parse($firstSeen)->format('M Y') }}
-                to {{ \Illuminate\Support\Carbon::parse($lastSeen)->format('M Y') }}
+                &middot; {{ \App\Support\AppTimezone::local(\Illuminate\Support\Carbon::parse($firstSeen))?->format('M Y') }}
+                to {{ \App\Support\AppTimezone::local(\Illuminate\Support\Carbon::parse($lastSeen))?->format('M Y') }}
             @endif
         </p>
 

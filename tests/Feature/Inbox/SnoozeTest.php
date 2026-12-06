@@ -128,7 +128,7 @@ class SnoozeTest extends TestCase
 
     public function test_the_sweep_clears_expired_snoozes_and_is_idempotent(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-10-14 10:00', AppTimezone::name()));
+        $this->travelTo(CarbonImmutable::parse('2026-10-14 10:00', AppTimezone::display()));
 
         $due = $this->email();
         $notDue = $this->email();
@@ -149,13 +149,13 @@ class SnoozeTest extends TestCase
 
     public function test_next_week_on_a_sunday_is_the_very_next_day(): void
     {
-        $this->travelTo(CarbonImmutable::parse('2026-10-11 10:00', AppTimezone::name()));
+        $this->travelTo(CarbonImmutable::parse('2026-10-11 10:00', AppTimezone::display()));
 
         $email = $this->email();
         $this->snooze($email, ['preset' => SnoozePresets::NEXT_WEEK]);
 
         $this->assertEquals(
-            CarbonImmutable::parse('2026-10-12 08:00', AppTimezone::name()),
+            CarbonImmutable::parse('2026-10-12 08:00', AppTimezone::display()),
             $email->fresh()?->snoozed_until,
         );
 

@@ -63,7 +63,7 @@
                                     <span class="acct-dot" style="background:{{ $email->mailAccount?->color }}"></span>
                                     {{ $email->mailAccount?->email_address }}
                                 </span>
-                                <span>{{ $email->sent_at?->format('M j, Y') }}</span>
+                                <span>{{ \App\Support\AppTimezone::local($email->sent_at)?->format('M j, Y') }}</span>
                             @endif
                             @if ($attachment->size_bytes)
                                 <span>{{ round($attachment->size_bytes / 1024) }} KB</span>

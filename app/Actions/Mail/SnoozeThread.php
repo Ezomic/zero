@@ -3,6 +3,7 @@
 namespace App\Actions\Mail;
 
 use App\Models\Email;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -22,7 +23,9 @@ class SnoozeThread
 {
     public function handle(Email $email, CarbonInterface $until): int
     {
-        return $this->threadQuery($email)->update(['snoozed_until' => $until]);
+        // A query-builder update writes the wall clock without converting, so
+        // a display-zone time has to be turned into UTC here (ZERO-142).
+        return $this->threadQuery($email)->update(['snoozed_until' => CarbonImmutable::instance($until)->utc()]);
     }
 
     public function wake(Email $email): int

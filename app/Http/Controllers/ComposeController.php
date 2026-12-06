@@ -8,6 +8,7 @@ use App\Http\Requests\SendMessageRequest;
 use App\Models\Draft;
 use App\Models\Email;
 use App\Models\MailAccount;
+use App\Support\AppTimezone;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -131,7 +132,7 @@ class ComposeController extends Controller
             $prefill['subject'] = preg_match('/^fwd:/i', $subject) ? $subject : "Fwd: {$subject}";
             $prefill['body'] = "\n\n---------- Forwarded message ----------\n"
                 .'From: '.($email->from_name ?: $email->from_address)." <{$email->from_address}>\n"
-                .'Date: '.($email->sent_at?->format('M j, Y g:i A') ?? '')."\n"
+                .'Date: '.(AppTimezone::local($email->sent_at)?->format('M j, Y g:i A') ?? '')."\n"
                 ."Subject: {$subject}\n\n"
                 .$originalText;
 
@@ -149,7 +150,7 @@ class ComposeController extends Controller
 
         $quotedHeader = sprintf(
             'On %s, %s wrote:',
-            $email->sent_at?->format('M j, Y \a\t g:i A') ?? '',
+            AppTimezone::local($email->sent_at)?->format('M j, Y \a\t g:i A') ?? '',
             $email->from_name ?: $email->from_address
         );
         $quoted = collect(explode("\n", $originalText))->map(fn (string $line): string => "> {$line}")->implode("\n");
