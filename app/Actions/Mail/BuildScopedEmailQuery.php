@@ -35,6 +35,12 @@ class BuildScopedEmailQuery
             // Starred cuts across folders the way archived does, so it does
             // not narrow to one (ZERO-113).
             $base->where('is_starred', true);
+        } elseif ($scope->unread) {
+            // Every folder a rule can file into counts, but not the ones
+            // holding the user's own mail, which never arrives unread.
+            $base->where('is_read', false)
+                ->where('is_archived', false)
+                ->whereNotIn('folder', ['SENT', 'DRAFTS', 'TRASH']);
         } elseif ($scope->archived) {
             $base->where('is_archived', true);
         } else {

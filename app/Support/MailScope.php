@@ -21,6 +21,7 @@ final class MailScope
         public readonly bool $archived = false,
         public readonly bool $starred = false,
         public readonly ?string $query = null,
+        public readonly bool $unread = false,
     ) {}
 
     /**
@@ -39,6 +40,7 @@ final class MailScope
             archived: $request->boolean('archived'),
             starred: $request->boolean('starred'),
             query: $request->string('q')->toString() ?: null,
+            unread: $request->boolean('unread'),
         );
     }
 
@@ -91,6 +93,7 @@ final class MailScope
             'folder' => $this->folder === 'INBOX' ? null : $this->folder,
             'archived' => $this->archived ? 1 : null,
             'starred' => $this->starred ? 1 : null,
+            'unread' => $this->unread ? 1 : null,
         ], fn ($value) => $value !== null);
     }
 }

@@ -54,8 +54,9 @@ class InboxController extends Controller
         $folder = in_array($request->get('folder'), $availableFolders, true) ? $request->get('folder') : 'INBOX';
         $showArchived = $request->boolean('archived');
         $showStarred = $request->boolean('starred');
+        $showUnread = $request->boolean('unread');
 
-        $viewData = $this->listData($selectedAccountId, $folder, $showArchived, $request->string('q')->toString() ?: null, $availableFolders, $showStarred);
+        $viewData = $this->listData($selectedAccountId, $folder, $showArchived, $request->string('q')->toString() ?: null, $availableFolders, $showStarred, $showUnread);
         $viewData['openThread'] = null;
 
         if ($request->filled('open')) {
@@ -137,7 +138,7 @@ class InboxController extends Controller
      * @param  array<int, string>  $availableFolders
      * @return array<string, mixed>
      */
-    protected function listData(?int $selectedAccountId, string $folder, bool $showArchived, ?string $q, array $availableFolders, bool $showStarred = false): array
+    protected function listData(?int $selectedAccountId, string $folder, bool $showArchived, ?string $q, array $availableFolders, bool $showStarred = false, bool $showUnread = false): array
     {
         // The scope lives in one place now, because a saved view's unread
         // count is a second caller and a count built from its own copy of
@@ -148,6 +149,7 @@ class InboxController extends Controller
             archived: $showArchived,
             starred: $showStarred,
             query: $q,
+            unread: $showUnread,
         ));
 
         // Collapse to the latest message per conversation thread. Kept as a
@@ -179,6 +181,7 @@ class InboxController extends Controller
             'folder' => $folder,
             'showArchived' => $showArchived,
             'showStarred' => $showStarred,
+            'showUnread' => $showUnread,
             'threadCounts' => $threadCounts,
             'folders' => $availableFolders,
             'selectedAccountId' => $selectedAccountId,
