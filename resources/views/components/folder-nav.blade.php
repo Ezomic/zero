@@ -35,7 +35,9 @@
     $isArchived = request()->routeIs('inbox.index') && request()->boolean('archived');
     $isStarred = request()->routeIs('inbox.index') && request()->boolean('starred');
     $isUnread = request()->routeIs('inbox.index') && request()->boolean('unread');
-    $unreadCount = $unreadByFolder->flatMap(fn ($folders) => $folders->except(['SENT', 'DRAFTS', 'TRASH']))->sum();
+    // Summed per account first: flattening would merge the accounts' folder
+    // keys, so one account's INBOX count would overwrite another's.
+    $unreadCount = $unreadByFolder->sum(fn ($folders) => $folders->except(['SENT', 'DRAFTS', 'TRASH'])->sum());
 
     // One indexed count for the whole rail, in the same spirit as the grouped
     // unread query above: no per-account or per-view query (ZERO-113).

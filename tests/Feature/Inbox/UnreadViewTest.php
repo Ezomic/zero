@@ -77,6 +77,19 @@ class UnreadViewTest extends TestCase
             ->assertDontSee('Unread in trash');
     }
 
+    public function test_the_rail_count_adds_up_every_account(): void
+    {
+        $second = MailAccount::factory()->create(['user_id' => $this->user->id]);
+        $this->message();
+        $this->message();
+        $this->message(['mail_account_id' => $second->id]);
+
+        $this->actingAs($this->user)
+            ->get(route('inbox.index', ['unread' => 1]))
+            ->assertOk()
+            ->assertSeeInOrder(['Unread', '<span class="count">3</span>'], false);
+    }
+
     public function test_the_unread_view_shows_nobody_elses_mail(): void
     {
         $stranger = MailAccount::factory()->create();
