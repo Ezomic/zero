@@ -7,7 +7,7 @@ use Carbon\CarbonImmutable;
 /**
  * The handful of times worth offering as one click (ZERO-114).
  *
- * All of them are computed in the app timezone, not UTC: "tomorrow morning"
+ * All of them are computed in the display timezone, not UTC: "tomorrow morning"
  * has to mean the user's morning or the preset is worse than useless.
  */
 final class SnoozePresets
@@ -58,6 +58,6 @@ final class SnoozePresets
 
     private static function now(): CarbonImmutable
     {
-        return CarbonImmutable::now(AppTimezone::name());
+        return AppTimezone::now();
     }
 }

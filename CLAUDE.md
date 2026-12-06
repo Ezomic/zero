@@ -224,6 +224,23 @@ Refuses Outlook accounts (Graph has no IDLE equivalent) and inactive ones;
 locally, re-running for an account that already has a plist is a no-op.
 `mail:idle:deprovision {account}` is the counterpart.
 
+**`mail:repair-sent-at [--account=ID] [--dry-run]`** (`RepairSentAtCommand`)
+
+One-off repair for ZERO-142. Re-reads the Date header (RFC822.HEADER, never
+sets \Seen) of every stored message on active IMAP/Gmail accounts in batches
+of 200 and rewrites `sent_at` in UTC where it differs. Idempotent; missing
+folders, expunged UIDs and rows without a uid are counted and skipped.
+Outlook accounts are skipped: Graph's `receivedDateTime` was always UTC.
+
+### Time zones (ZERO-142)
+
+Everything is stored in UTC (`app.timezone`). Every user-facing time goes
+through `AppTimezone::local()` and every typed-in time is parsed in
+`AppTimezone::display()` (`APP_DISPLAY_TIMEZONE`, default `Europe/Amsterdam`).
+SQLite keeps only the wall clock and neither Eloquent nor the query builder
+converts on write, so any Carbon with a non-UTC offset must be `->utc()`'d
+before it is persisted.
+
 ### Undo Send (ZERO-117)
 
 `ComposeController::store()` no longer sends. `HoldOutgoingMessage` writes an
@@ -318,7 +335,7 @@ Deliberate behaviour worth knowing:
 - `METHOD:CANCEL` is shown but offers nothing to add.
 - Outlook's Windows zone names (`W. Europe Standard Time`) are not zones PHP
   knows. The parsed instant is still correct; only the displayed label falls
-  back to the app timezone. No mapping table.
+  back to the display timezone. No mapping table.
 - Detection matches on mime *or* extension, since plenty of senders attach a
   bare `invite.ics` as `application/octet-stream`.
 

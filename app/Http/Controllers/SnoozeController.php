@@ -66,7 +66,7 @@ class SnoozeController extends Controller
 
         return redirect()
             ->route('inbox.index')
-            ->with('status', 'Snoozed until '.$until->timezone(AppTimezone::name())->format('D j M, H:i').'.');
+            ->with('status', 'Snoozed until '.AppTimezone::local($until)?->format('D j M, H:i').'.');
     }
 
     public function destroy(Email $email): RedirectResponse
@@ -98,7 +98,7 @@ class SnoozeController extends Controller
         }
 
         try {
-            $until = CarbonImmutable::parse($at, AppTimezone::name());
+            $until = CarbonImmutable::parse($at, AppTimezone::display());
         } catch (\Throwable) {
             return null;
         }

@@ -12,6 +12,7 @@ use App\Models\MailFolder;
 use App\Models\MutedThread;
 use App\Services\Mail\GraphMailSyncService;
 use App\Services\Mail\ImapSyncService;
+use App\Support\AppTimezone;
 use App\Support\MailScope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -216,8 +217,6 @@ class InboxController extends Controller
             $suggestedFolder = null;
         }
 
-        $configuredTimezone = config('app.timezone');
-
         return [
             'messages' => $messages,
             'email' => $email,
@@ -226,10 +225,7 @@ class InboxController extends Controller
             'threadIsMuted' => MutedThread::where('mail_account_id', $email->mail_account_id)
                 ->where('thread_id', $email->thread_id)
                 ->exists(),
-            'invitations' => $this->readInvitations->handle(
-                $messages,
-                is_string($configuredTimezone) ? $configuredTimezone : 'UTC',
-            ),
+            'invitations' => $this->readInvitations->handle($messages, AppTimezone::display()),
         ];
     }
 

@@ -17,7 +17,7 @@
     <a href="{{ route('inbox.show', $email) }}" class="trow-main">
         <div class="trow-top">
             <span class="trow-from">{{ $rowLabel }}</span>
-            <span class="trow-time">{{ $email->sent_at?->format('M j, g:i A') }}</span>
+            <span class="trow-time">{{ \App\Support\AppTimezone::local($email->sent_at)?->format('M j, g:i A') }}</span>
         </div>
         <div class="trow-subject">
             {{ $email->subject }}

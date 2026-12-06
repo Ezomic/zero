@@ -34,7 +34,7 @@
         @if ($outgoing)
             <span class="msg-tag">You</span>
         @endif
-        <div class="when">{{ $message->sent_at?->format('M j, Y g:i A') }}</div>
+        <div class="when">{{ \App\Support\AppTimezone::local($message->sent_at)?->format('M j, Y g:i A') }}</div>
     </div>
 
     <div x-show="open" x-cloak>
@@ -131,7 +131,7 @@
 
     @if (config('services.calendar.token'))
         @php
-            $eventStart = \Illuminate\Support\Carbon::now()->addHour()->startOfHour();
+            $eventStart = \App\Support\AppTimezone::now()->addHour()->startOfHour();
         @endphp
         <x-modal name="cal-{{ $message->id }}" maxWidth="md" focusable>
             <form method="POST" action="{{ route('inbox.calendarEvent', $message) }}"

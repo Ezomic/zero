@@ -450,7 +450,7 @@ class GraphMailSyncService
 
         $subject = Payload::nullableStr($message, 'subject') ?? '(no subject)';
         $receivedAt = Payload::nullableStr($message, 'receivedDateTime');
-        $sentAt = $receivedAt !== null ? Carbon::parse($receivedAt) : null;
+        $sentAt = $receivedAt !== null ? Carbon::parse($receivedAt)->utc() : null;
         $isRead = Payload::bool($message, 'isRead');
         $isStarred = $this->isFlagged($message);
 

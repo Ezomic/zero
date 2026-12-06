@@ -133,7 +133,7 @@
                     <div class="saved-row-main">
                         <div class="saved-meta">
                             <a href="{{ route('inbox.show', $email) }}">{{ $email->subject }}</a>
-                            <span>{{ $email->from_address }} &middot; {{ $email->sent_at?->format('j M H:i') }}</span>
+                            <span>{{ $email->from_address }} &middot; {{ \App\Support\AppTimezone::local($email->sent_at)?->format('j M H:i') }}</span>
                         </div>
                     </div>
                     <div class="saved-row-actions">

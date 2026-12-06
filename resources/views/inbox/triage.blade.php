@@ -53,7 +53,7 @@
                         <div class="triage-from">{{ $email->from_name ?: $email->from_address }}</div>
                         <div class="triage-addr">{{ $email->from_address }}</div>
                     </div>
-                    <div class="pill neutral">{{ $email->sent_at?->format('M j, Y g:i A') }}</div>
+                    <div class="pill neutral">{{ \App\Support\AppTimezone::local($email->sent_at)?->format('M j, Y g:i A') }}</div>
                 </div>
 
                 <div class="triage-subject">{{ $email->subject }}</div>

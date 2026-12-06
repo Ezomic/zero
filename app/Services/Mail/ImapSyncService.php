@@ -19,6 +19,7 @@ use App\Support\MimeHeader;
 use App\Support\SearchableBody;
 use App\Support\SnoozedThreads;
 use App\Support\StoredAttachmentName;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
@@ -29,6 +30,8 @@ use RuntimeException;
 use Webklex\PHPIMAP\Attachment;
 use Webklex\PHPIMAP\Client;
 use Webklex\PHPIMAP\Folder;
+use Webklex\PHPIMAP\Header;
+use Webklex\PHPIMAP\IMAP;
 use Webklex\PHPIMAP\Message;
 
 /**
@@ -1232,16 +1235,18 @@ class ImapSyncService
      * for a message carrying no Date header at all — and Attribute::toDate()
      * throws on one it cannot parse. Neither is exceptional enough to fail an
      * account's whole sync run, so both land as a null sent_at (ZERO-92).
+     *
+     * The parsed date keeps the sender's offset, and SQLite stores only the
+     * wall clock, so it is turned into UTC before anything persists it
+     * (ZERO-142).
      */
-    protected function messageDate(Message $message): ?CarbonInterface
+    protected function messageDate(Message $message): ?CarbonImmutable
     {
         try {
-            $date = $message->getDate()?->toDate();
+            return $message->getDate()?->toDate()->toImmutable()->utc();
         } catch (\Throwable) {
             return null;
         }
-
-        return $date;
     }
 
     /**
@@ -1382,6 +1387,48 @@ class ImapSyncService
         $value = (string) preg_replace('/[\x00-\x1F\x7F]/', '', $value);
 
         return '"'.str_replace(['\\', '"'], ['\\\\', '\\"'], $value).'"';
+    }
+
+    public function connect(MailAccount $account): Client
+    {
+        $client = $this->buildClient($account);
+        $client->connect();
+
+        return $client;
+    }
+
+    /**
+     * Re-reads the Date header of messages already stored, normalised the way
+     * the sync stores it, for mail:repair-sent-at (ZERO-142). RFC822.HEADER
+     * neither fetches bodies nor sets \Seen. A UID the server no longer has is
+     * absent from the result; a header that will not parse maps to null.
+     *
+     * @param  array<int, int>  $uids
+     * @return array<int, CarbonImmutable|null>
+     */
+    public function headerDates(Client $client, string $remotePath, array $uids): array
+    {
+        $connection = $client->getConnection();
+        $connection->selectFolder($remotePath)->validate();
+
+        $headers = $connection->headers($uids, 'RFC822', IMAP::ST_UID)->validatedData();
+
+        $dates = [];
+
+        foreach (is_array($headers) ? $headers : [] as $uid => $raw) {
+            if (! is_numeric($uid) || ! is_string($raw)) {
+                continue;
+            }
+
+            try {
+                $date = (new Header($raw, $client->getConfig()))->get('date')->toDate();
+                $dates[(int) $uid] = CarbonImmutable::instance($date)->utc();
+            } catch (\Throwable) {
+                $dates[(int) $uid] = null;
+            }
+        }
+
+        return $dates;
     }
 
     protected function buildClient(MailAccount $account): Client
