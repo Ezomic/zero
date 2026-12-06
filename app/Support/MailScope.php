@@ -15,6 +15,26 @@ use Illuminate\Http\Request;
  */
 final class MailScope
 {
+    /** Folders holding the user's own mail, which never arrives unread. */
+    public const NOT_UNREAD_FOLDERS = ['SENT', 'DRAFTS', 'TRASH'];
+
+    /**
+     * Spam syncs as an ordinary custom folder under whatever name the provider
+     * gives it, so it is recognised by its last path segment, case-insensitively.
+     */
+    public const SPAM_FOLDER_NAMES = ['spam', 'junk', 'junk e-mail', 'junk email', 'bulk mail', 'ongewenste e-mail'];
+
+    public static function countsTowardUnread(string $folder): bool
+    {
+        if (in_array($folder, self::NOT_UNREAD_FOLDERS, true)) {
+            return false;
+        }
+
+        $leaf = strtolower(trim((string) strrchr('/'.$folder, '/'), '/'));
+
+        return ! in_array($leaf, self::SPAM_FOLDER_NAMES, true);
+    }
+
     public function __construct(
         public readonly ?int $accountId = null,
         public readonly string $folder = 'INBOX',
