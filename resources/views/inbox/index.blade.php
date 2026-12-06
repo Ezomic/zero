@@ -50,7 +50,7 @@
                 @php $selectedAccount = $selectedAccountId ? $accounts->firstWhere('id', $selectedAccountId) : null; @endphp
                 <div class="pane-head">
                     <div>
-                        <h2>{{ $showArchived ? 'Archived' : \App\Models\MailFolder::displayName($folder) }}</h2>
+                        <h2>{{ match (true) { $showUnread => 'Unread', $showStarred => 'Starred', $showArchived => 'Archived', default => \App\Models\MailFolder::displayName($folder) } }}</h2>
                         <div class="sub">
                             {{ $emails->total() }} {{ Str::plural('conversation', $emails->total()) }}
                             @if ($selectedAccount)

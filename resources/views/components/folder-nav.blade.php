@@ -29,11 +29,13 @@
     $inboxUnread = ($navAccounts->pluck('id')->flatMap(fn ($id) => [$unreadByFolder[$id]['INBOX'] ?? 0])->sum());
     $canonicalOrder = ['INBOX', 'SENT', 'DRAFTS', 'TRASH'];
 
-    $isInbox = request()->routeIs('inbox.index', 'inbox.show') && ! request()->boolean('archived') && request()->get('folder', 'INBOX') === 'INBOX' && ! request()->filled('account');
+    $isInbox = request()->routeIs('inbox.index', 'inbox.show') && ! request()->boolean('archived') && request()->get('folder', 'INBOX') === 'INBOX' && ! request()->filled('account') && ! request()->boolean('starred') && ! request()->boolean('unread');
     $isSent = request()->routeIs('inbox.index') && request()->get('folder') === 'SENT' && ! request()->filled('account');
     $isTrash = request()->routeIs('inbox.index') && request()->get('folder') === 'TRASH' && ! request()->filled('account');
     $isArchived = request()->routeIs('inbox.index') && request()->boolean('archived');
     $isStarred = request()->routeIs('inbox.index') && request()->boolean('starred');
+    $isUnread = request()->routeIs('inbox.index') && request()->boolean('unread');
+    $unreadCount = $unreadByFolder->flatMap(fn ($folders) => $folders->except(['SENT', 'DRAFTS', 'TRASH']))->sum();
 
     // One indexed count for the whole rail, in the same spirit as the grouped
     // unread query above: no per-account or per-view query (ZERO-113).
@@ -66,6 +68,10 @@
         <a href="{{ route('inbox.index') }}" class="nav-item {{ $isInbox ? 'active' : '' }}">
             <svg class="ic"><use href="#i-inbox"/></svg>Unified inbox
             @if ($inboxUnread > 0)<span class="count">{{ $inboxUnread > 99 ? '99+' : $inboxUnread }}</span>@endif
+        </a>
+        <a href="{{ route('inbox.index', ['unread' => 1]) }}" class="nav-item {{ $isUnread ? 'active' : '' }}">
+            <svg class="ic"><use href="#i-unread"/></svg>Unread
+            @if ($unreadCount > 0)<span class="count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>@endif
         </a>
         <a href="{{ route('inbox.index', ['folder' => 'SENT']) }}" class="nav-item {{ $isSent ? 'active' : '' }}">
             <svg class="ic"><use href="#i-sent"/></svg>Sent
