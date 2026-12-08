@@ -179,19 +179,22 @@
         <script>
             (function () {
                 const list = document.getElementById('email-list');
-                if (!list) return;
+                // The server leaves this out below the first page, where
+                // prepending rows would be wrong.
+                if (!list || !list.dataset.pollParams) return;
 
                 let newestId = parseInt(list.dataset.newestId ?? '0', 10);
+                let unseen = 0;
+                let polling = false;
 
-                const params = new URLSearchParams(location.search);
+                // The list's own scope as the server rendered it, not the URL:
+                // /emails/{id} shows a list the URL does not describe.
+                const scope = JSON.parse(list.dataset.pollParams);
                 const apiBase = '{{ route('inbox.newEmails') }}';
 
                 function buildUrl() {
-                    const p = new URLSearchParams();
+                    const p = new URLSearchParams(scope);
                     p.set('since', newestId);
-                    if (params.has('account')) p.set('account', params.get('account'));
-                    if (params.has('folder')) p.set('folder', params.get('folder'));
-                    if (params.has('archived')) p.set('archived', params.get('archived'));
                     return apiBase + '?' + p.toString();
                 }
 
@@ -204,33 +207,44 @@
                         banner.style.background = 'var(--accent-soft)';
                         banner.style.color = 'var(--accent-text)';
                         banner.style.cursor = 'pointer';
-                        banner.onclick = () => banner.remove();
+                        banner.onclick = () => { banner.remove(); unseen = 0; };
                         list.parentElement.insertBefore(banner, list);
                     }
                     banner.textContent = count + ' new message' + (count > 1 ? 's' : '') + ' — click to dismiss';
                 }
 
                 function pollNew() {
+                    // Two polls in flight with the same watermark used to
+                    // insert the same rows twice.
+                    if (polling) return;
+                    polling = true;
+
                     fetch(buildUrl(), { headers: { 'Accept': 'application/json' } })
                         .then((r) => r.json())
                         .then(({ html, newest_id }) => {
+                            newestId = Math.max(newestId, newest_id);
                             if (!html || html.length === 0) return;
-
-                            const empty = document.getElementById('empty-state');
-                            if (empty) empty.remove();
 
                             const frag = document.createDocumentFragment();
                             html.forEach((rowHtml) => {
                                 const div = document.createElement('div');
                                 div.innerHTML = rowHtml;
-                                while (div.firstChild) frag.appendChild(div.firstChild);
+                                const row = div.firstElementChild;
+                                if (row && !list.querySelector(`[data-email-id="${row.dataset.emailId}"]`)) {
+                                    frag.appendChild(row);
+                                }
                             });
-                            list.insertBefore(frag, list.firstChild);
+                            if (!frag.childElementCount) return;
 
-                            newestId = newest_id;
-                            showBanner(html.length);
+                            const empty = document.getElementById('empty-state');
+                            if (empty) empty.remove();
+
+                            unseen += frag.childElementCount;
+                            list.insertBefore(frag, list.firstChild);
+                            showBanner(unseen);
                         })
-                        .catch(() => {});
+                        .catch(() => {})
+                        .finally(() => { polling = false; });
                 }
 
                 const INTERVAL_ACTIVE = 30_000;

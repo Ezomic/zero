@@ -79,7 +79,7 @@
                     </div>
                 </form>
 
-                <div id="email-list" class="thread-list" data-newest-id="{{ $emails->first()?->id ?? 0 }}">
+                <div id="email-list" class="thread-list" data-newest-id="{{ $newestId }}" @if ($pollParams !== null) data-poll-params="{{ json_encode((object) $pollParams) }}" @endif>
                     @forelse ($emails as $email)
                         @include('inbox._email_row', ['email' => $email, 'threadCounts' => $threadCounts, 'openEmailId' => $openThread['email']->id ?? null])
                     @empty
