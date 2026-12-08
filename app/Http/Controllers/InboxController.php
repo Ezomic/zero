@@ -167,7 +167,11 @@ class InboxController extends Controller
             ->with('mailAccount')
             ->latest('sent_at')
             ->paginate(25)
-            ->withQueryString();
+            // Built from the scope rather than the current URL: the list
+            // fetches the next page itself, and /emails/{id} or ?open= would
+            // reopen (and mark read) a thread on every fetch (ZERO-147).
+            ->withPath(route('inbox.index'))
+            ->appends($scope->toQueryParams());
 
         // Bounded by the page size, so this one stays a plain list.
         $threadCounts = Email::query()

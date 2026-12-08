@@ -85,9 +85,10 @@
                     @empty
                         <p class="empty-hint" id="empty-state">No emails yet. Connect an account and click "Sync now".</p>
                     @endforelse
+                    @if ($emails->hasMorePages())
+                        <a id="load-more" class="load-more" href="{{ $emails->nextPageUrl() }}">Load more</a>
+                    @endif
                 </div>
-
-                <div style="padding:12px 16px; border-top:1px solid var(--border-soft);">{{ $emails->links() }}</div>
             </div>
 
             <div class="pane reading-pane" id="reading-pane">
@@ -170,6 +171,62 @@
                     closeThread();
                 }
             });
+
+            let loadingMore = false;
+
+            function loadMore() {
+                const more = document.getElementById('load-more');
+                if (!more || loadingMore) return;
+                loadingMore = true;
+                more.textContent = 'Loading…';
+
+                fetch(more.href, { headers: { 'Accept': 'text/html' } })
+                    .then((r) => {
+                        if (!r.ok) throw new Error('page fetch failed');
+                        return r.text();
+                    })
+                    .then((html) => {
+                        const next = new DOMParser().parseFromString(html, 'text/html');
+                        // Offset pages shift when mail arrives, so a row can
+                        // come back twice.
+                        next.querySelectorAll('#email-list > [data-email-id]').forEach((row) => {
+                            if (!list.querySelector(`[data-email-id="${row.dataset.emailId}"]`)) {
+                                list.insertBefore(document.importNode(row, true), more);
+                            }
+                        });
+
+                        const nextMore = next.getElementById('load-more');
+                        if (nextMore) {
+                            more.href = nextMore.getAttribute('href');
+                            more.textContent = 'Load more';
+                        } else {
+                            more.remove();
+                        }
+                    })
+                    .then(() => {
+                        loadingMore = false;
+                        // A short batch can leave the link in view, and the
+                        // observer only fires when visibility changes.
+                        const link = document.getElementById('load-more');
+                        if (link && link.getBoundingClientRect().top < list.getBoundingClientRect().bottom + 300) loadMore();
+                    })
+                    .catch(() => {
+                        // No automatic retry: the link stays for a manual one.
+                        loadingMore = false;
+                        more.textContent = 'Load more';
+                    });
+            }
+
+            const firstMore = document.getElementById('load-more');
+            if (firstMore) {
+                firstMore.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    loadMore();
+                });
+                new IntersectionObserver((entries) => {
+                    if (entries.some((entry) => entry.isIntersecting)) loadMore();
+                }, { root: list, rootMargin: '0px 0px 300px 0px' }).observe(firstMore);
+            }
         })();
     </script>
 @endsection
