@@ -138,12 +138,20 @@
                     });
             }
 
-            list.querySelectorAll('.trow-main').forEach((link) => {
-                link.addEventListener('click', function (e) {
-                    e.preventDefault();
-                    const row = this.closest('[data-email-id]');
-                    openThread(row.dataset.emailId, this.href, true);
-                });
+            function closeThread() {
+                pane.innerHTML = '<p class="empty-hint">Select a conversation to read it here.</p>';
+                list.querySelectorAll('.trow.selected').forEach((row) => row.classList.remove('selected'));
+                pane.closest('.inbox-grid')?.classList.remove('has-open-thread');
+            }
+
+            // Delegated, because the live inbox prepends rows after load and a
+            // listener bound per row would miss them (ZERO-145).
+            list.addEventListener('click', (e) => {
+                const link = e.target.closest('.trow-main');
+                const row = link?.closest('[data-email-id]');
+                if (!row) return;
+                e.preventDefault();
+                openThread(row.dataset.emailId, link.href, true);
             });
 
             window.__openInboxThread = function (row) {
@@ -151,7 +159,17 @@
                 if (link) openThread(row.dataset.emailId, link.href, true);
             };
 
-            window.addEventListener('popstate', () => location.reload());
+            history.replaceState({ emailId: @json($openThread['email']->id ?? null) }, '', location.href);
+
+            window.addEventListener('popstate', (e) => {
+                if (!e.state || !('emailId' in e.state)) {
+                    location.reload();
+                } else if (e.state.emailId) {
+                    openThread(e.state.emailId, location.href, false);
+                } else {
+                    closeThread();
+                }
+            });
         })();
     </script>
 @endsection
