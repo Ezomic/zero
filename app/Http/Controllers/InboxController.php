@@ -144,14 +144,15 @@ class InboxController extends Controller
         // The scope lives in one place now, because a saved view's unread
         // count is a second caller and a count built from its own copy of
         // these filters is a count that drifts (ZERO-120).
-        $base = $this->scopedQuery->handle($this->currentUser(), new MailScope(
+        $scope = new MailScope(
             accountId: $selectedAccountId,
             folder: $folder,
             archived: $showArchived,
             starred: $showStarred,
             query: $q,
             unread: $showUnread,
-        ));
+        );
+        $base = $this->scopedQuery->handle($this->currentUser(), $scope);
 
         // Collapse to the latest message per conversation thread. Kept as a
         // subquery rather than a plucked list for the same reason as the
@@ -186,7 +187,23 @@ class InboxController extends Controller
             'threadCounts' => $threadCounts,
             'folders' => $availableFolders,
             'selectedAccountId' => $selectedAccountId,
+            // The live inbox asks for mail stored after this page was built.
+            // It used to start from the first row's id, which on page 2, a
+            // search or an older opened mail made every newer inbox thread
+            // look new (ZERO-146).
+            'newestId' => $this->newestStoredId(),
+            // Prepending only makes sense at the top of the list.
+            'pollParams' => $emails->onFirstPage() ? $scope->toQueryParams() : null,
         ];
+    }
+
+    protected function newestStoredId(): int
+    {
+        $max = Email::query()
+            ->whereIn('mail_account_id', $this->currentUser()->mailAccounts()->select('id'))
+            ->max('id');
+
+        return is_numeric($max) ? (int) $max : 0;
     }
 
     /**
@@ -433,36 +450,32 @@ class InboxController extends Controller
     }
 
     /**
-     * Returns HTML fragments for new inbox emails that arrived after ?since=<id>.
-     * Only applies to the first page of the unified inbox (no search, page 1).
+     * Returns HTML fragments for mail stored after ?since=<id> that belongs in
+     * the list the page shows, which it describes with the same parameters
+     * as the inbox route (account, folder, archived, starred, unread, q).
      */
     public function newEmails(Request $request): JsonResponse
     {
         $since = $request->integer('since', 0);
-        $selectedAccountId = $request->filled('account') ? $request->integer('account') : null;
-        $folder = $request->get('folder', 'INBOX');
-        $showArchived = $request->boolean('archived');
 
-        $accountIds = $this->currentUser()->mailAccounts()->pluck('id');
-
-        $base = Email::query()
-            ->whereIn('mail_account_id', $accountIds)
-            ->where('is_deleted', false)
-            ->notSnoozed()
-            ->where('id', '>', $since);
-
-        if ($showArchived) {
-            $base->where('is_archived', true);
-        } else {
-            $base->where('folder', $folder)->where('is_archived', false);
+        // No watermark used to mean "everything", which put every thread in
+        // the banner. Hand back a watermark instead.
+        if ($since <= 0) {
+            return response()->json(['html' => [], 'newest_id' => $this->newestStoredId()]);
         }
 
-        if ($selectedAccountId) {
-            $base->where('mail_account_id', $selectedAccountId);
-        }
+        // The folder is not checked against the account's folder list: the
+        // scoped query only ever reads this user's mail, and show() lists
+        // folders that list leaves out.
+        $base = $this->scopedQuery->handle($this->currentUser(), new MailScope(
+            accountId: $request->filled('account') ? $request->integer('account') : null,
+            folder: $request->string('folder')->toString() ?: 'INBOX',
+            archived: $request->boolean('archived'),
+            starred: $request->boolean('starred'),
+            query: $request->string('q')->toString() ?: null,
+            unread: $request->boolean('unread'),
+        ))->where('id', '>', $since);
 
-        // ?since=0 means "everything", so this is unbounded too — same
-        // subquery treatment as listData().
         $latestPerThread = (clone $base)->reorder()
             ->selectRaw('MAX(id) as id')
             ->groupBy('thread_id');
