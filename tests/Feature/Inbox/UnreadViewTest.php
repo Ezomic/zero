@@ -77,6 +77,33 @@ class UnreadViewTest extends TestCase
             ->assertDontSee('Unread in trash');
     }
 
+    public function test_the_unread_view_and_its_count_leave_out_spam(): void
+    {
+        $this->message(['subject' => 'Real unread mail']);
+        $this->message(['subject' => 'Unread in spam', 'folder' => 'Spam']);
+        $this->message(['subject' => 'Unread in junk', 'folder' => 'Junk E-mail']);
+        $this->message(['subject' => 'Unread in nested junk', 'folder' => 'INBOX/Junk']);
+
+        $this->actingAs($this->user)
+            ->get(route('inbox.index', ['unread' => 1]))
+            ->assertOk()
+            ->assertSee('Real unread mail')
+            ->assertDontSee('Unread in spam')
+            ->assertDontSee('Unread in junk')
+            ->assertDontSee('Unread in nested junk')
+            ->assertSeeInOrder(['Unread', '<span class="count">1</span>'], false);
+    }
+
+    public function test_a_folder_that_only_mentions_spam_still_counts(): void
+    {
+        $this->message(['subject' => 'Unread in a spam report folder', 'folder' => 'Spam reports']);
+
+        $this->actingAs($this->user)
+            ->get(route('inbox.index', ['unread' => 1]))
+            ->assertOk()
+            ->assertSee('Unread in a spam report folder');
+    }
+
     public function test_the_rail_count_adds_up_every_account(): void
     {
         $second = MailAccount::factory()->create(['user_id' => $this->user->id]);

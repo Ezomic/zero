@@ -36,11 +36,18 @@ class BuildScopedEmailQuery
             // not narrow to one (ZERO-113).
             $base->where('is_starred', true);
         } elseif ($scope->unread) {
-            // Every folder a rule can file into counts, but not the ones
-            // holding the user's own mail, which never arrives unread.
+            // Every folder a rule can file into counts, but not the user's own
+            // mail or spam (see MailScope::countsTowardUnread()).
             $base->where('is_read', false)
                 ->where('is_archived', false)
-                ->whereNotIn('folder', ['SENT', 'DRAFTS', 'TRASH']);
+                ->whereNotIn('folder', MailScope::NOT_UNREAD_FOLDERS)
+                ->whereNot(function (Builder $query): void {
+                    foreach (MailScope::SPAM_FOLDER_NAMES as $name) {
+                        // LIKE is case-insensitive for ASCII on SQLite.
+                        $query->orWhere('folder', 'like', $name)
+                            ->orWhere('folder', 'like', "%/{$name}");
+                    }
+                });
         } elseif ($scope->archived) {
             $base->where('is_archived', true);
         } else {

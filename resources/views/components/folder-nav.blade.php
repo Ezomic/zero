@@ -37,7 +37,7 @@
     $isUnread = request()->routeIs('inbox.index') && request()->boolean('unread');
     // Summed per account first: flattening would merge the accounts' folder
     // keys, so one account's INBOX count would overwrite another's.
-    $unreadCount = $unreadByFolder->sum(fn ($folders) => $folders->except(['SENT', 'DRAFTS', 'TRASH'])->sum());
+    $unreadCount = $unreadByFolder->sum(fn ($folders) => $folders->filter(fn ($c, $folder) => MailScope::countsTowardUnread((string) $folder))->sum());
 
     // One indexed count for the whole rail, in the same spirit as the grouped
     // unread query above: no per-account or per-view query (ZERO-113).
