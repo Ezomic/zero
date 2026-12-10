@@ -153,6 +153,31 @@ class MailAccountController extends Controller
         return back()->with('status', 'Sync queued.');
     }
 
+    /**
+     * Sync from the mailbox toolbar: every active account of the user, or just
+     * the one the inbox is filtered to. Inactive accounts are skipped, as the
+     * scheduler skips them: they need their credentials fixed first. The job
+     * is unique per account, so pressing it twice queues nothing extra.
+     */
+    public function syncAll(Request $request): RedirectResponse
+    {
+        $accountId = $request->integer('account') ?: null;
+
+        $accounts = MailAccount::query()
+            ->where('user_id', $request->user()->id)
+            ->where('is_active', true)
+            ->when($accountId, fn ($q) => $q->whereKey($accountId))
+            ->get();
+
+        $accounts->each(fn (MailAccount $account) => SyncMailAccountJob::dispatch($account));
+
+        return back()->with('status', match ($accounts->count()) {
+            0 => 'No active accounts to sync.',
+            1 => 'Sync queued.',
+            default => "Sync queued for {$accounts->count()} accounts.",
+        });
+    }
+
     public function reenable(MailAccount $account): RedirectResponse
     {
         $this->authorizeOwnership($account);

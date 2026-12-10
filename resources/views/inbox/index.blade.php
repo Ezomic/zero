@@ -39,6 +39,13 @@
                     @endforeach
                 </select>
             </form>
+            <form method="POST" action="{{ route('accounts.syncAll') }}">
+                @csrf
+                @if ($selectedAccountId)<input type="hidden" name="account" value="{{ $selectedAccountId }}">@endif
+                <button class="btn sm tb-sync" title="{{ $selectedAccountId ? 'Sync this account now' : 'Sync all accounts now' }}">
+                    <svg class="ic-sm"><use href="#i-refresh"/></svg><span>Sync</span>
+                </button>
+            </form>
         </div>
 
         <div class="inbox-grid {{ $openThread ? 'has-open-thread' : '' }}">
@@ -83,7 +90,7 @@
                     @forelse ($emails as $email)
                         @include('inbox._email_row', ['email' => $email, 'threadCounts' => $threadCounts, 'openEmailId' => $openThread['email']->id ?? null])
                     @empty
-                        <p class="empty-hint" id="empty-state">No emails yet. Connect an account and click "Sync now".</p>
+                        <p class="empty-hint" id="empty-state">No emails yet. Connect an account and click "Sync".</p>
                     @endforelse
                     @if ($emails->hasMorePages())
                         <a id="load-more" class="load-more" href="{{ $emails->nextPageUrl() }}">Load more</a>
