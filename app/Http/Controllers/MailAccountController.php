@@ -163,8 +163,7 @@ class MailAccountController extends Controller
     {
         $accountId = $request->integer('account') ?: null;
 
-        $accounts = MailAccount::query()
-            ->where('user_id', $request->user()->id)
+        $accounts = $this->currentUser()->mailAccounts()
             ->where('is_active', true)
             ->when($accountId, fn ($q) => $q->whereKey($accountId))
             ->get();
