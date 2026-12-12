@@ -111,6 +111,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/accounts/{account}/edit', [MailAccountController::class, 'edit'])->name('accounts.edit');
     Route::put('/accounts/{account}', [MailAccountController::class, 'update'])->name('accounts.update');
     Route::delete('/accounts/{account}', [MailAccountController::class, 'destroy'])->name('accounts.destroy');
+    Route::post('/accounts/sync', [MailAccountController::class, 'syncAll'])->name('accounts.syncAll');
     Route::post('/accounts/{account}/sync', [MailAccountController::class, 'sync'])->name('accounts.sync');
     Route::post('/accounts/{account}/reenable', [MailAccountController::class, 'reenable'])->name('accounts.reenable');
 
