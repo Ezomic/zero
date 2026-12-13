@@ -15,6 +15,7 @@ use App\Models\MutedThread;
 use App\Models\PendingMirrorAction;
 use App\Support\MailRules\MessageFacts;
 use App\Support\MailRules\RuleOutcome;
+use App\Support\MessageContent;
 use App\Support\MimeHeader;
 use App\Support\SearchableBody;
 use App\Support\SnoozedThreads;
@@ -27,7 +28,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
-use Webklex\PHPIMAP\Attachment;
 use Webklex\PHPIMAP\Client;
 use Webklex\PHPIMAP\Folder;
 use Webklex\PHPIMAP\Header;
@@ -325,7 +325,8 @@ class ImapSyncService
 
             $message = $folder->messages()->fetchBody(true)->getMessageByUid((int) $email->uid);
 
-            $html = $message->getHTMLBody() ?: null;
+            $content = MessageContent::of($message);
+            $html = $content->html;
 
             $email->update([
                 'body_html' => $html,
@@ -333,8 +334,8 @@ class ImapSyncService
                 // carries no text part, since the FTS triggers only ever read
                 // body_text and an HTML-only message was otherwise absent
                 // from search entirely (ZERO-102).
-                'body_text' => SearchableBody::forStorage($message->getTextBody() ?: null, $html),
-                'has_attachments' => $message->hasAttachments(),
+                'body_text' => SearchableBody::forStorage($content->text, $html),
+                'has_attachments' => $content->attachments !== [],
                 // Also captured at insert, but everything already stored
                 // predates those columns. Reading a message is the one moment
                 // its headers are in hand again, so the backlog fills in as it
@@ -343,12 +344,8 @@ class ImapSyncService
                 'list_unsubscribe_post' => $this->headerValue($message, 'list_unsubscribe_post'),
             ]);
 
-            if ($message->hasAttachments() && $email->attachments()->count() === 0) {
-                foreach ($message->getAttachments() as $attachment) {
-                    if (! $attachment instanceof Attachment) {
-                        continue;
-                    }
-
+            if ($content->attachments !== [] && $email->attachments()->count() === 0) {
+                foreach ($content->attachments as $attachment) {
                     // One unstorable attachment must not cost the message its
                     // others: the body is already saved by this point, so a
                     // throw here would leave the message with no attachment
