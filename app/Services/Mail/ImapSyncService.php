@@ -1157,8 +1157,16 @@ class ImapSyncService
             ? MailRule::outcomeFor($account, new MessageFacts($fromAddress, $fromName, array_merge($toAddresses, $ccAddresses), $subject))
             : new RuleOutcome;
 
-        $email = Email::create([
+        // Keyed on the same columns as the unique index. The lookup above and
+        // this insert are not atomic, and two runs over one folder (the idle
+        // worker's and a scheduled one) can both get here for the same uid.
+        // Whichever loses finds the winner's row instead of failing its whole
+        // run on the index (ZERO-149), and stops: the winner does the rest.
+        $email = Email::query()->createOrFirst([
             'mail_account_id' => $account->id,
+            'folder' => $folderName,
+            'uid' => $uid,
+        ], [
             'ulid' => $ulid,
             'message_id' => $messageId,
             'thread_id' => $threadId,
@@ -1166,9 +1174,7 @@ class ImapSyncService
             'references_header' => $references ? implode(' ', $references) : null,
             'list_unsubscribe' => $this->headerValue($message, 'list_unsubscribe'),
             'list_unsubscribe_post' => $this->headerValue($message, 'list_unsubscribe_post'),
-            'folder' => $folderName,
             'remote_folder_path' => $folder->full_name ?? $folder->path,
-            'uid' => $uid,
             'subject' => $subject,
             'from_address' => $fromAddress,
             'from_name' => $fromName,
@@ -1183,6 +1189,10 @@ class ImapSyncService
             'has_attachments' => false,
             'sent_at' => $sentAt,
         ]);
+
+        if (! $email->wasRecentlyCreated) {
+            return $numericUid;
+        }
 
         // A reply is usually exactly the thing a snooze was waiting for, so
         // it brings the conversation back rather than leaving the new message

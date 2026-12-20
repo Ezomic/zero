@@ -299,7 +299,7 @@ class Email extends Model
 
         $byDomain = static::query()
             ->where('mail_account_id', $this->mail_account_id)
-            ->where('from_address', 'like', '%@'.$domain)
+            ->whereLike('from_address', '%@'.$domain, caseSensitive: false)
             ->where('is_deleted', false)
             ->whereNotIn('folder', $excluded)
             ->select('folder', DB::raw('count(*) as cnt'))

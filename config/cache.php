@@ -2,6 +2,11 @@
 
 use Illuminate\Support\Str;
 
+// Queue, cache and sessions use the system connection: their own SQLite file
+// (ZERO-80), or on PostgreSQL a second connection to the same database
+// (ZERO-149).
+$systemConnection = env('DB_SYSTEM_CONNECTION', env('DB_CONNECTION', 'sqlite') === 'pgsql' ? 'pgsql_system' : 'sqlite_system');
+
 return [
 
     /*
@@ -41,9 +46,9 @@ return [
 
         'database' => [
             'driver' => 'database',
-            'connection' => env('DB_CACHE_CONNECTION', 'sqlite_system'),
+            'connection' => env('DB_CACHE_CONNECTION', $systemConnection),
             'table' => env('DB_CACHE_TABLE', 'cache'),
-            'lock_connection' => env('DB_CACHE_LOCK_CONNECTION', 'sqlite_system'),
+            'lock_connection' => env('DB_CACHE_LOCK_CONNECTION', $systemConnection),
             'lock_table' => env('DB_CACHE_LOCK_TABLE'),
         ],
 

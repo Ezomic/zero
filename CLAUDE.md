@@ -11,7 +11,9 @@ instant new-mail delivery.
 
 - **PHP 8.4, Laravel 13** — Blade + Alpine.js, no Inertia, no Vue, no Livewire
 - **SQLite** — mail data in `database/database.sqlite`, queue/cache/sessions in
-  `database/system.sqlite` (see gotcha 7)
+  `database/system.sqlite` (see gotcha 7). Local dev and the default test run.
+- **PostgreSQL** — production (ZERO-149). Same code; the differences are listed in
+  `docs/postgres.md`, which is also the runbook for the data copy.
 - **Tailwind CSS v4** — utility classes in Blade views
 - **webklex/laravel-imap** — IMAP reading and IDLE
 - **Laravel Reverb** — WebSocket server for real-time browser updates
@@ -394,11 +396,21 @@ The sidebar badge also polls `/api/unread-count` every 30s (active tab) or
 
 ### Search
 
-`InboxController::searchEmailIds()` uses SQLite FTS5 (`emails_fts` virtual
-table) maintained by `AFTER INSERT/UPDATE/DELETE` triggers on the `emails`
-table. Indexes `subject`, `from_address`, `body_text`. Terms are quoted and
-AND-joined with prefix matching (`"term"*`). Falls back to `LIKE` search if
-the FTS table is missing or the query fails.
+`BuildScopedEmailQuery::applySearch()` indexes `subject`, `from_address` and
+`body_text`. Every term is required and may be the start of a word, in any
+case and with or without accents.
+
+- SQLite: FTS5 (`emails_fts` virtual table) maintained by
+  `AFTER INSERT/UPDATE/DELETE` triggers on `emails`. Terms are quoted and
+  AND-joined with prefix matching (`"term"*`).
+- PostgreSQL: the generated column `emails.search_vector` (GIN index,
+  `zero_search` configuration = `simple` + `unaccent`, punctuation stripped so
+  an address is three words like in FTS5, body cut at 150,000 characters).
+  `toTsQuery()` builds the same question as a tsquery. No triggers, and nothing
+  to rebuild after a data copy.
+- Both fall back to a case-insensitive `whereLike` when the index cannot take
+  the query. `tests/Feature/Inbox/SearchPortabilityTest.php` pins the two
+  drivers to the same answers.
 
 ### Thread grouping
 
@@ -463,11 +475,23 @@ page as "since X ago".
    that release is a cache write against the same locked file, so the account
    sat unsynced for the full 31-minute `expireAfter` window. Anything
    high-frequency and non-mail belongs on `sqlite_system`; don't put mail
-   tables there, cross-database joins don't work.
+   tables there, cross-database joins don't work. On PostgreSQL these tables
+   stay in the one database and are reached through `pgsql_system`, a second
+   connection, so a job dispatched inside a mail transaction is still written
+   at once.
+
+8. **Write SQL that works on both drivers** — production is PostgreSQL, dev and
+   the default test run are SQLite. Use `whereLike(..., caseSensitive: false)`
+   for anything a person types (PostgreSQL's `LIKE` is case-sensitive), guard
+   driver-specific DDL with `DB::getDriverName()`, and remember a string
+   column is `varchar(255)` on PostgreSQL. Check-then-insert needs a unique
+   index plus `createOrFirst`/`insertOrIgnore`; SQLite's single writer no
+   longer hides the race. Run the suite on both (see Testing).
 
 ## Testing
 
 ```bash
+vendor/bin/phpunit -c phpunit.pgsql.xml # the same suite on PostgreSQL (needs a server, see the file)
 php artisan test                        # all 31 tests
 php artisan test tests/Feature/Mail     # mail-specific feature tests
 php artisan test tests/Unit             # unit tests (FTS, folder mapping, etc.)

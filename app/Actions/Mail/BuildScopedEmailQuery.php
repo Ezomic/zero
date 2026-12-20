@@ -43,9 +43,10 @@ class BuildScopedEmailQuery
                 ->whereNotIn('folder', MailScope::NOT_UNREAD_FOLDERS)
                 ->whereNot(function (Builder $query): void {
                     foreach (MailScope::SPAM_FOLDER_NAMES as $name) {
-                        // LIKE is case-insensitive for ASCII on SQLite.
-                        $query->orWhere('folder', 'like', $name)
-                            ->orWhere('folder', 'like', "%/{$name}");
+                        // Case-insensitive on every driver: LIKE on SQLite,
+                        // ILIKE on PostgreSQL, whose LIKE is case-sensitive.
+                        $query->orWhereLike('folder', $name, caseSensitive: false)
+                            ->orWhereLike('folder', "%/{$name}", caseSensitive: false);
                     }
                 });
         } elseif ($scope->archived) {
@@ -70,11 +71,30 @@ class BuildScopedEmailQuery
     }
 
     /**
+     * The same question on both drivers: every whitespace-separated term must
+     * appear, as a word or the start of one, in the subject, the sender or the
+     * body, regardless of case or accents. SQLite answers it from emails_fts,
+     * PostgreSQL from the generated emails.search_vector column (ZERO-149).
+     * Either falls back to a case-insensitive substring match when the index
+     * cannot take the query.
+     *
      * @param  Builder<Email>  $base
      */
     protected function applySearch(Builder $base, string $q): void
     {
-        $match = DB::getDriverName() === 'sqlite' ? $this->toFtsQuery($q) : '';
+        $driver = $base->getModel()->getConnection()->getDriverName();
+
+        if ($driver === 'pgsql') {
+            $tsQuery = $this->toTsQuery($q);
+
+            if ($tsQuery !== '') {
+                $base->whereRaw("emails.search_vector @@ to_tsquery('zero_search', ?)", [$tsQuery]);
+
+                return;
+            }
+        }
+
+        $match = $driver === 'sqlite' ? $this->toFtsQuery($q) : '';
 
         if ($match !== '' && $this->ftsIsUsable($match)) {
             $base->whereIn('id', function (QueryBuilder $query) use ($match): void {
@@ -87,9 +107,9 @@ class BuildScopedEmailQuery
         }
 
         $base->where(function (Builder $query) use ($q): void {
-            $query->where('subject', 'like', "%{$q}%")
-                ->orWhere('from_address', 'like', "%{$q}%")
-                ->orWhere('body_text', 'like', "%{$q}%");
+            $query->whereLike('subject', "%{$q}%", caseSensitive: false)
+                ->orWhereLike('from_address', "%{$q}%", caseSensitive: false)
+                ->orWhereLike('body_text', "%{$q}%", caseSensitive: false);
         });
     }
 
@@ -124,5 +144,38 @@ class BuildScopedEmailQuery
         );
 
         return implode(' AND ', $terms);
+    }
+
+    /**
+     * The PostgreSQL twin of toFtsQuery(). FTS5 splits text into words at
+     * anything that is not a letter or a digit, and the search_vector column
+     * strips punctuation for the same reason (an address is three words:
+     * "noreply bunq com"). A term is split the same way here, its words must
+     * follow each other, and the last one may be the start of a longer word,
+     * which is what FTS5 makes of "noreply@bunq"*. Every term is required.
+     *
+     * Only letters and digits reach the quotes, so nothing in the input can
+     * become tsquery syntax. Lowercasing and unaccenting are left to the
+     * zero_search configuration, which does the same to the indexed text.
+     */
+    protected function toTsQuery(string $q): string
+    {
+        $terms = preg_split('/\s+/u', trim($q), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $parts = [];
+
+        foreach ($terms as $term) {
+            $words = preg_split('/[^\p{L}\p{N}]+/u', $term, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+            if ($words === []) {
+                continue;
+            }
+
+            $quoted = array_map(fn (string $word): string => "'{$word}'", $words);
+            $quoted[array_key_last($quoted)] .= ':*';
+
+            $parts[] = count($quoted) > 1 ? '('.implode(' <-> ', $quoted).')' : $quoted[0];
+        }
+
+        return implode(' & ', $parts);
     }
 }

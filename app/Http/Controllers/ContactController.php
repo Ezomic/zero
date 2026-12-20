@@ -23,8 +23,8 @@ class ContactController extends Controller
 
         $contacts = $this->currentUser()->contacts()
             ->where(function ($query) use ($q) {
-                $query->where('email', 'like', "%{$q}%")
-                    ->orWhere('name', 'like', "%{$q}%");
+                $query->whereLike('email', "%{$q}%", caseSensitive: false)
+                    ->orWhereLike('name', "%{$q}%", caseSensitive: false);
             })
             ->orderByDesc('last_seen_at')
             ->limit(8)

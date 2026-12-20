@@ -129,7 +129,9 @@ class SearchTest extends TestCase
 
         $this->assertGreaterThan(
             $bindLimit,
-            DB::table('emails_fts')->whereRaw('emails_fts MATCH ?', ['"newsletter"*'])->count(),
+            DB::getDriverName() === 'pgsql'
+                ? DB::table('emails')->whereRaw("search_vector @@ to_tsquery('zero_search', 'newsletter:*')")->count()
+                : DB::table('emails_fts')->whereRaw('emails_fts MATCH ?', ['"newsletter"*'])->count(),
             'the fixture must match more rows than SQLite will bind',
         );
 
@@ -141,6 +143,10 @@ class SearchTest extends TestCase
 
     public function test_search_falls_back_to_like_when_the_fts_table_is_missing(): void
     {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('emails_fts only exists on SQLite.');
+        }
+
         $this->email(['subject' => 'Quarterly invoice attached']);
         $this->email(['subject' => 'Lunch on Friday']);
 
