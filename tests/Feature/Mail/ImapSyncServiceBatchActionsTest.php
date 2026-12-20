@@ -17,6 +17,9 @@ use Tests\TestCase;
 use Webklex\PHPIMAP\Client;
 use Webklex\PHPIMAP\Connection\Protocols\ProtocolInterface;
 use Webklex\PHPIMAP\Connection\Protocols\Response;
+use Webklex\PHPIMAP\Exceptions\MessageHeaderFetchingException;
+use Webklex\PHPIMAP\Folder;
+use Webklex\PHPIMAP\Query\WhereQuery;
 
 // Swaps in a pre-built client so the batching can be exercised without a live
 // IMAP connection.
@@ -283,5 +286,50 @@ class ImapSyncServiceBatchActionsTest extends TestCase
         );
 
         $this->assertSame(0, PendingMirrorAction::count());
+    }
+
+    /** A client whose INBOX lookup by UID throws the given error. */
+    private function clientWhereTheMoveLookupThrows(\Throwable $error): Client&MockInterface
+    {
+        [$client, $connection] = $this->client();
+        $connection->shouldReceive('selectFolder')->once();
+
+        $query = Mockery::mock(WhereQuery::class);
+        $query->shouldReceive('getMessageByUid')->andThrow($error);
+        $folder = Mockery::mock(Folder::class);
+        $folder->shouldReceive('messages')->andReturn($query);
+        $client->shouldReceive('getFolder')->with('INBOX')->andReturn($folder);
+
+        return $client;
+    }
+
+    /**
+     * A message moved twice (or moved by another client) is no longer in the
+     * source folder, and the server answers "no headers found". Retrying could
+     * never work, so the move counts as done instead of ending as "gave up
+     * after 3 attempts" on the accounts page.
+     */
+    public function test_a_move_whose_message_already_left_the_folder_counts_as_done(): void
+    {
+        $action = $this->queue('move:Outreach', '2255');
+
+        (new TestableImapSyncServiceForBatch($this->clientWhereTheMoveLookupThrows(new MessageHeaderFetchingException('no headers found'))))
+            ->applyPendingActions($this->account, PendingMirrorAction::query()->pending()->get());
+
+        $this->assertDatabaseMissing('pending_mirror_actions', ['id' => $action->id]);
+        $this->assertNull($action->email->refresh()->uid);
+    }
+
+    public function test_any_other_move_error_still_counts_as_a_failed_attempt(): void
+    {
+        $action = $this->queue('move:Outreach', '2255');
+
+        (new TestableImapSyncServiceForBatch($this->clientWhereTheMoveLookupThrows(new \RuntimeException('connection reset'))))
+            ->applyPendingActions($this->account, PendingMirrorAction::query()->pending()->get());
+
+        $action->refresh();
+        $this->assertSame(1, $action->attempts);
+        $this->assertSame('connection reset', $action->last_error);
+        $this->assertSame('2255', $action->email->refresh()->uid);
     }
 }
