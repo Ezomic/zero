@@ -38,6 +38,11 @@ Route::get('/', function (Request $request, ImapSyncService $imap, GraphMailSync
     return app(InboxController::class)->index($request, $imap, $graph);
 })->name('inbox.index');
 
+// Public, and linked from the landing page: the OAuth consent screens of
+// Google and Microsoft link to them.
+Route::view('/privacy', 'privacy')->name('privacy');
+Route::view('/terms', 'terms')->name('terms');
+
 Route::middleware(['auth'])->group(function () {
 
     Route::get('/triage', [TriageController::class, 'index'])->name('triage.index');
