@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Inbox;
 
+use App\Actions\Mail\BuildScopedEmailQuery;
 use App\Models\Email;
 use App\Models\MailAccount;
 use App\Models\User;
+use App\Support\MailScope;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -134,6 +136,33 @@ class SearchTest extends TestCase
                 : DB::table('emails_fts')->whereRaw('emails_fts MATCH ?', ['"newsletter"*'])->count(),
             'the fixture must match more rows than SQLite will bind',
         );
+
+        if (DB::getDriverName() === 'pgsql') {
+            $base = app(BuildScopedEmailQuery::class)->handle($this->user, new MailScope(query: 'newsletter'));
+            $latest = (clone $base)->reorder()->selectRaw('MAX(id) as id')->groupBy('thread_id');
+            $count = Email::query()->whereIn('id', $latest)->toBase();
+            $count->aggregate = ['function' => 'count', 'columns' => ['*']];
+            $sql = $count->toSql();
+            $bindings = $count->getBindings();
+            $out = "\n=== DEBUG stats ===\n";
+            foreach (DB::select("select c.relname, c.relpages, c.reltuples, s.n_live_tup, s.n_dead_tup, s.n_mod_since_analyze, s.last_autoanalyze, s.last_autovacuum, s.autoanalyze_count, s.autovacuum_count from pg_class c join pg_stat_user_tables s on s.relid = c.oid where c.relname in ('emails','mail_accounts','users')") as $row) {
+                $out .= json_encode($row)."\n";
+            }
+            $out .= "=== DEBUG sql ===\n{$sql}\n".json_encode($bindings)."\n=== DEBUG plan ===\n";
+            foreach (DB::select('EXPLAIN '.$sql, $bindings) as $row) {
+                $out .= ((array) $row)['QUERY PLAN']."\n";
+            }
+            DB::statement("SET LOCAL statement_timeout = '20s'");
+            try {
+                foreach (DB::select('EXPLAIN (ANALYZE, BUFFERS) '.$sql, $bindings) as $row) {
+                    $out .= ((array) $row)['QUERY PLAN']."\n";
+                }
+            } catch (\Throwable $e) {
+                $out .= 'EXPLAIN ANALYZE failed: '.$e->getMessage()."\n";
+            }
+            fwrite(STDERR, $out);
+            DB::statement("SET LOCAL statement_timeout = '120s'");
+        }
 
         $this->actingAs($this->user)
             ->get(route('inbox.index', ['q' => 'newsletter']))
