@@ -29,6 +29,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Webklex\PHPIMAP\Client;
+use Webklex\PHPIMAP\Exceptions\MessageHeaderFetchingException;
+use Webklex\PHPIMAP\Exceptions\MessageNotFoundException;
 use Webklex\PHPIMAP\Folder;
 use Webklex\PHPIMAP\Header;
 use Webklex\PHPIMAP\IMAP;
@@ -551,6 +553,19 @@ class ImapSyncService
 
             $this->applyMove($email, $account, $folder->messages()->getMessageByUid((int) $action->uid), $action->moveTarget());
             $action->delete();
+        } catch (MessageHeaderFetchingException|MessageNotFoundException) {
+            // The UID is no longer in the source folder: the move already
+            // happened (a second move of the same message, another client, a
+            // server-side filter) or the message was deleted. Retrying can
+            // never succeed, so the move is done. The old UID belongs to the
+            // source folder, so it goes too, or a later action would address
+            // whatever message holds that UID in the new folder; the next
+            // sync links the email to its copy again.
+            $action->delete();
+
+            if ((string) $email->uid === (string) $action->uid) {
+                $email->forceFill(['uid' => null])->save();
+            }
         } catch (\Throwable $e) {
             $action->recordFailure($e->getMessage());
         }
