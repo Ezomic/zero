@@ -2,6 +2,9 @@
 
 namespace App\Services\Assistant;
 
+use Anthropic\Beta\Messages\BetaAssistantMessageParam;
+use Anthropic\Beta\Messages\BetaOutputConfig\Effort;
+use Anthropic\Beta\Messages\BetaUserMessageParam;
 use Anthropic\Client;
 use Anthropic\RequestOptions;
 use GuzzleHttp\Client as Guzzle;
@@ -39,11 +42,16 @@ class ClaudeAssistantModel implements AssistantModel
 
         $message = $client->beta->messages->create(
             maxTokens: self::MAX_TOKENS,
-            messages: $messages,
+            messages: array_map(
+                fn (array $message): BetaUserMessageParam|BetaAssistantMessageParam => $message['role'] === 'assistant'
+                    ? BetaAssistantMessageParam::fromArray($message)
+                    : BetaUserMessageParam::fromArray($message),
+                $messages,
+            ),
             model: $this->config('model', 'claude-opus-5-5'),
             cacheControl: ['type' => 'ephemeral'],
             fallbacks: 'default',
-            outputConfig: ['effort' => $this->config('effort', 'medium')],
+            outputConfig: ['effort' => Effort::tryFrom($this->config('effort', 'medium')) ?? Effort::MEDIUM],
             system: $system,
             tools: $tools,
             betas: ['server-side-fallback-2026-07-01'],

@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $assistant_message_id
  * @property string $tool_use_id
  * @property string $tool
- * @property array<string, mixed> $input
+ * @property array<mixed> $input
  * @property string $summary
  * @property string $status
  * @property ?string $result

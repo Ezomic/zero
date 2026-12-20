@@ -7,6 +7,8 @@ use Anthropic\Core\Exceptions\PermissionDeniedException;
 use App\Models\AssistantAction;
 use App\Models\AssistantConversation;
 use App\Models\AssistantMessage;
+use App\Models\User;
+use App\Support\Payload;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -91,10 +93,9 @@ class AssistantTurn
 
     protected function ask(AssistantConversation $conversation): AssistantReply
     {
-        $history = AssistantMessage::where('assistant_conversation_id', $conversation->id)->orderBy('id')->get()
+        $history = array_values(AssistantMessage::where('assistant_conversation_id', $conversation->id)->orderBy('id')->get()
             ->map(fn (AssistantMessage $message): array => $message->toApi())
-            ->values()
-            ->all();
+            ->all());
 
         $reply = $this->model->reply(AssistantPrompt::SYSTEM, $history, $this->tools->definitions());
 
@@ -122,13 +123,13 @@ class AssistantTurn
         $user = $conversation->requireUser();
 
         foreach ($message->toolUses() as $call) {
-            $tool = (string) ($call['name'] ?? '');
+            $tool = Payload::str($call, 'name');
 
             if (! $this->tools->isChange($tool)) {
                 continue;
             }
 
-            $input = is_array($call['input'] ?? null) ? $call['input'] : [];
+            $input = Payload::arr($call, 'input');
 
             try {
                 $summary = $this->tools->describe($user, $tool, $input);
@@ -143,7 +144,7 @@ class AssistantTurn
             AssistantAction::create([
                 'assistant_conversation_id' => $conversation->id,
                 'assistant_message_id' => $message->id,
-                'tool_use_id' => (string) ($call['id'] ?? ''),
+                'tool_use_id' => Payload::str($call, 'id'),
                 'tool' => $tool,
                 'input' => $input,
                 'summary' => $summary,
@@ -170,9 +171,9 @@ class AssistantTurn
         $results = [];
 
         foreach ($message->toolUses() as $call) {
-            $id = (string) ($call['id'] ?? '');
-            $tool = (string) ($call['name'] ?? '');
-            $input = is_array($call['input'] ?? null) ? $call['input'] : [];
+            $id = Payload::str($call, 'id');
+            $tool = Payload::str($call, 'name');
+            $input = Payload::arr($call, 'input');
 
             if (! $this->tools->isChange($tool)) {
                 $results[] = $this->result($id, fn () => $this->tools->run($user, $tool, $input));
@@ -201,7 +202,7 @@ class AssistantTurn
     }
 
     /** @return array<string, mixed> */
-    protected function resultFor(\App\Models\User $user, AssistantAction $action): array
+    protected function resultFor(User $user, AssistantAction $action): array
     {
         if ($action->status === AssistantAction::DECLINED) {
             return $this->errorResult($action->tool_use_id, 'The user declined this change. It was not made.');

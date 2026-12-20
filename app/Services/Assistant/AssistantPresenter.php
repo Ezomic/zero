@@ -5,6 +5,8 @@ namespace App\Services\Assistant;
 use App\Models\AssistantAction;
 use App\Models\AssistantConversation;
 use App\Models\AssistantMessage;
+use App\Support\Payload;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -42,12 +44,12 @@ class AssistantPresenter
     }
 
     /**
-     * @param  array<string, mixed>  $block
+     * @param  array<mixed>  $block
      * @return array<string, mixed>|null
      */
     protected function userItem(array $block): ?array
     {
-        $text = ($block['type'] ?? null) === 'text' ? (string) ($block['text'] ?? '') : '';
+        $text = Payload::str($block, 'type') === 'text' ? Payload::str($block, 'text') : '';
 
         if ($text === '' || str_starts_with($text, '<context>')) {
             return null;
@@ -57,23 +59,23 @@ class AssistantPresenter
     }
 
     /**
-     * @param  array<string, mixed>  $block
-     * @param  \Illuminate\Support\Collection<string, AssistantAction>  $actions
+     * @param  array<mixed>  $block
+     * @param  Collection<string, AssistantAction>  $actions
      * @return array<string, mixed>|null
      */
     protected function assistantItem(array $block, $actions): ?array
     {
-        $type = $block['type'] ?? null;
+        $type = Payload::str($block, 'type');
 
-        if ($type === 'text' && trim((string) ($block['text'] ?? '')) !== '') {
-            return ['kind' => 'assistant', 'text' => (string) $block['text']];
+        if ($type === 'text' && trim(Payload::str($block, 'text')) !== '') {
+            return ['kind' => 'assistant', 'text' => Payload::str($block, 'text')];
         }
 
         if ($type !== 'tool_use') {
             return null;
         }
 
-        $action = $actions->get((string) ($block['id'] ?? ''));
+        $action = $actions->get(Payload::str($block, 'id'));
 
         if ($action !== null) {
             return [
@@ -85,16 +87,14 @@ class AssistantPresenter
             ];
         }
 
-        $input = is_array($block['input'] ?? null) ? $block['input'] : [];
-
-        return ['kind' => 'lookup', 'text' => $this->lookupLabel((string) ($block['name'] ?? ''), $input)];
+        return ['kind' => 'lookup', 'text' => $this->lookupLabel(Payload::str($block, 'name'), Payload::arr($block, 'input'))];
     }
 
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     protected function lookupLabel(string $tool, array $input): string
     {
         $terms = collect(['query', 'from', 'subject_contains', 'folder'])
-            ->map(fn (string $key): string => is_scalar($input[$key] ?? null) ? trim((string) $input[$key]) : '')
+            ->map(fn (string $key): string => trim(Payload::str($input, $key)))
             ->filter()
             ->map(fn (string $term): string => '“'.Str::limit($term, 40).'”')
             ->implode(', ');

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Payload;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -11,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $id
  * @property int $assistant_conversation_id
  * @property string $role
- * @property string|array<int, array<string, mixed>> $content
+ * @property mixed $content decoded JSON: a string or a list of blocks
  * @property ?string $stop_reason
  */
 class AssistantMessage extends Model
@@ -29,7 +30,7 @@ class AssistantMessage extends Model
     /**
      * The content's blocks, whether it was stored as a plain string or a list.
      *
-     * @return list<array<string, mixed>>
+     * @return list<array<mixed>>
      */
     public function blocks(): array
     {
@@ -39,13 +40,13 @@ class AssistantMessage extends Model
             return [['type' => 'text', 'text' => $content]];
         }
 
-        return array_values(array_filter(is_array($content) ? $content : [], 'is_array'));
+        return array_values(array_filter(Payload::arr($content), 'is_array'));
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return list<array<mixed>> */
     public function toolUses(): array
     {
-        return array_values(array_filter($this->blocks(), fn (array $block): bool => ($block['type'] ?? null) === 'tool_use'));
+        return array_values(array_filter($this->blocks(), fn (array $block): bool => Payload::str($block, 'type') === 'tool_use'));
     }
 
     /**
@@ -56,17 +57,17 @@ class AssistantMessage extends Model
      */
     public function toApi(): array
     {
-        $content = $this->content;
-
-        if (is_array($content)) {
-            $content = array_map(function (mixed $block): mixed {
-                if (is_array($block) && ($block['type'] ?? null) === 'tool_use' && ($block['input'] ?? null) === []) {
-                    $block['input'] = new \stdClass;
-                }
-
-                return $block;
-            }, $content);
+        if (is_string($this->content)) {
+            return ['role' => $this->role, 'content' => $this->content];
         }
+
+        $content = array_map(function (array $block): array {
+            if (Payload::str($block, 'type') === 'tool_use' && Payload::arr($block, 'input') === []) {
+                $block['input'] = new \stdClass;
+            }
+
+            return $block;
+        }, $this->blocks());
 
         return ['role' => $this->role, 'content' => $content];
     }

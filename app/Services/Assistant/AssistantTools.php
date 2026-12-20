@@ -2,6 +2,7 @@
 
 namespace App\Services\Assistant;
 
+use Anthropic\Beta\Messages\BetaTool;
 use App\Actions\Mail\ApplyRuleToExistingMail;
 use App\Actions\Mail\BuildScopedEmailQuery;
 use App\Actions\Mail\CreateMailFolder;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Services\Mail\GraphMailSyncService;
 use App\Services\Mail\ImapSyncService;
 use App\Support\AppTimezone;
+use App\Support\Payload;
 use App\Support\SearchableBody;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -60,12 +62,19 @@ class AssistantTools
         return in_array($tool, self::CHANGES, true);
     }
 
-    /**
-     * The tool definitions, in the SDK's camelCase array form.
-     *
-     * @return list<array<string, mixed>>
-     */
+    /** @return list<BetaTool> */
     public function definitions(): array
+    {
+        return array_map(
+            fn (array $tool): BetaTool => BetaTool::with(inputSchema: $tool['inputSchema'], name: $tool['name'], description: $tool['description']),
+            $this->tools(),
+        );
+    }
+
+    /**
+     * @return list<array{name: string, description: string, inputSchema: array{type: 'object', properties: array<string, mixed>, required?: list<string>}}>
+     */
+    protected function tools(): array
     {
         $accountId = ['type' => 'integer', 'description' => 'An account id from list_accounts.'];
 
@@ -73,7 +82,7 @@ class AssistantTools
             [
                 'name' => 'list_accounts',
                 'description' => 'Lists the mail accounts in zero: id, address, name and provider.',
-                'inputSchema' => ['type' => 'object', 'properties' => new \stdClass],
+                'inputSchema' => ['type' => 'object', 'properties' => []],
             ],
             [
                 'name' => 'list_folders',
@@ -102,7 +111,7 @@ class AssistantTools
             [
                 'name' => 'list_rules',
                 'description' => 'Lists the mail rules, in the order they run.',
-                'inputSchema' => ['type' => 'object', 'properties' => new \stdClass],
+                'inputSchema' => ['type' => 'object', 'properties' => []],
             ],
             [
                 'name' => 'create_folder',
@@ -146,7 +155,7 @@ class AssistantTools
      * Runs a tool. Returns the result for Claude; throws ToolFailed for a
      * result that is an error.
      *
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>|list<mixed>
      */
     public function run(User $user, string $tool, array $input): array
@@ -174,7 +183,7 @@ class AssistantTools
      * never work, so Claude hears it at once instead of the user approving
      * something that fails.
      *
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      */
     public function describe(User $user, string $tool, array $input): string
     {
@@ -190,16 +199,16 @@ class AssistantTools
     /** @return list<array<string, mixed>> */
     protected function listAccounts(User $user): array
     {
-        return $user->mailAccounts()->orderBy('id')->get()->map(fn (MailAccount $account): array => [
+        return array_values($user->mailAccounts()->orderBy('id')->get()->map(fn (MailAccount $account): array => [
             'id' => $account->id,
             'address' => $account->email_address,
             'name' => $account->display_name,
             'provider' => $account->provider,
-        ])->values()->all();
+        ])->all());
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return list<array<string, mixed>>
      */
     protected function listFolders(User $user, array $input): array
@@ -208,14 +217,14 @@ class AssistantTools
             ? collect([$this->account($user, $input['account_id'])])
             : $user->mailAccounts()->orderBy('id')->get();
 
-        return $accounts->map(function (MailAccount $account): array {
+        return array_values($accounts->map(function (MailAccount $account): array {
             $counts = Email::query()
                 ->where('mail_account_id', $account->id)
                 ->where('is_deleted', false)
                 ->selectRaw('folder, COUNT(*) as total, SUM(CASE WHEN is_read THEN 0 ELSE 1 END) as unread')
                 ->groupBy('folder')
                 ->get()
-                ->keyBy('folder');
+                ->mapWithKeys(fn (Email $row): array => [$row->folder => $row->getAttributes()]);
 
             return [
                 'account_id' => $account->id,
@@ -223,15 +232,15 @@ class AssistantTools
                 'folders' => MailFolder::where('mail_account_id', $account->id)->orderBy('local_name')->get()
                     ->map(fn (MailFolder $folder): array => [
                         'name' => $folder->local_name,
-                        'messages' => (int) ($counts[$folder->local_name]->total ?? 0),
-                        'unread' => (int) ($counts[$folder->local_name]->unread ?? 0),
+                        'messages' => Payload::int($counts->get($folder->local_name), 'total'),
+                        'unread' => Payload::int($counts->get($folder->local_name), 'unread'),
                     ])->values()->all(),
             ];
-        })->values()->all();
+        })->all());
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>
      */
     protected function searchMail(User $user, array $input): array
@@ -268,7 +277,7 @@ class AssistantTools
             $this->scopedQuery->applySearch($query, $words);
         }
 
-        $limit = max(1, min(self::SEARCH_LIMIT, (int) ($input['limit'] ?? 20)));
+        $limit = max(1, min(self::SEARCH_LIMIT, Payload::int($input, 'limit') ?: 20));
         $total = (clone $query)->count();
 
         $results = $query->with('mailAccount')->orderByDesc('sent_at')->orderByDesc('id')->limit($limit)->get()
@@ -287,7 +296,7 @@ class AssistantTools
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>
      */
     protected function readThread(User $user, array $input): array
@@ -330,13 +339,13 @@ class AssistantTools
     /** @return list<array<string, mixed>> */
     protected function listRules(User $user): array
     {
-        return MailRule::where('user_id', $user->id)->orderBy('position')->orderBy('id')->get()
+        return array_values(MailRule::where('user_id', $user->id)->orderBy('position')->orderBy('id')->get()
             ->map(fn (MailRule $rule): array => ['rule_id' => $rule->id, 'rule' => $this->ruleSentence($rule)])
-            ->values()->all();
+            ->all());
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>
      */
     protected function doCreateFolder(User $user, array $input): array
@@ -347,7 +356,7 @@ class AssistantTools
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>
      */
     protected function doMoveMail(User $user, array $input): array
@@ -366,7 +375,7 @@ class AssistantTools
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>
      */
     protected function doCreateRule(User $user, array $input): array
@@ -382,7 +391,7 @@ class AssistantTools
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array<string, mixed>
      */
     protected function doApplyRule(User $user, array $input): array
@@ -413,7 +422,7 @@ class AssistantTools
         return ['checked' => $scanned, 'matched' => $matched, 'all_done' => $before === null];
     }
 
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     protected function describeMove(User $user, array $input): string
     {
         $threads = $this->threadsToMove($user, $input);
@@ -429,7 +438,7 @@ class AssistantTools
         return sprintf('Move %d %s to “%s” on %s', $count, Str::plural('conversation', $count), MailFolder::displayName($folder), $accounts);
     }
 
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     protected function describeRule(User $user, array $input): string
     {
         $data = $this->ruleInput($input);
@@ -467,13 +476,14 @@ class AssistantTools
             MailRule::MARK_READ => 'mark it read',
             default => $rule->action,
         };
-        $scope = $rule->mail_account_id ? ' on '.MailAccount::whereKey($rule->mail_account_id)->value('email_address') : '';
+        $account = $rule->mail_account_id ? MailAccount::find($rule->mail_account_id) : null;
+        $scope = $account ? ' on '.$account->email_address : '';
 
         return "when {$field} {$match}, {$action}{$scope}";
     }
 
     /**
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return array{field: string, operator: string, value: string, action: string, mail_account_id: ?int, folder: ?string, stop_on_match: bool}
      */
     protected function ruleInput(array $input): array
@@ -494,7 +504,7 @@ class AssistantTools
     /**
      * One message per conversation, from the ids given.
      *
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      * @return Collection<int, Email>
      */
     protected function threadsToMove(User $user, array $input): Collection
@@ -552,16 +562,11 @@ class AssistantTools
     /** @return list<string> */
     protected function addresses(mixed $list): array
     {
-        return collect(is_array($list) ? $list : [])
-            ->map(fn (mixed $entry): string => is_array($entry)
-                ? trim(((string) ($entry['name'] ?? '')).' <'.((string) ($entry['email'] ?? $entry['address'] ?? '')).'>')
-                : (string) $entry)
-            ->filter()
-            ->values()
-            ->all();
+        // Stored as "Name <address>" strings by both sync services.
+        return array_values(array_filter(Payload::arr($list), 'is_string'));
     }
 
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     protected function str(array $input, string $key): string
     {
         $value = $input[$key] ?? '';

@@ -2,9 +2,9 @@
 
 namespace App\Providers;
 
+use App\Database\PostgresConnection;
 use App\Services\Assistant\AssistantModel;
 use App\Services\Assistant\ClaudeAssistantModel;
-use App\Database\PostgresConnection;
 use Closure;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
@@ -40,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Every assistant message costs an API call, so a stuck key or a
         // runaway script stops at a human pace.
-        RateLimiter::for('assistant', fn (Request $request) => Limit::perMinute(20)->by('user:'.$request->user()?->getAuthIdentifier()));
+        RateLimiter::for('assistant', fn (Request $request) => Limit::perMinute(20)->by('user:'.($request->user()->id ?? $request->ip())));
 
         RateLimiter::for('login', function (Request $request) {
             $limits = [Limit::perMinute(5)->by('ip:'.$request->ip())];

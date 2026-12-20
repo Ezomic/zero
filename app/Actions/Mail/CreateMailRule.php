@@ -6,6 +6,7 @@ use App\Models\MailFolder;
 use App\Models\MailRule;
 use App\Models\User;
 use App\Support\MailRules\RuleMatcher;
+use App\Support\Payload;
 use Illuminate\Contracts\Validation\Validator as ValidatorContract;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -19,7 +20,7 @@ use Illuminate\Validation\Validator as ValidationValidator;
  */
 class CreateMailRule
 {
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     public function validator(User $user, array $input): ValidatorContract
     {
         $ownAccounts = $user->mailAccounts()->pluck('id')->all();
@@ -63,7 +64,7 @@ class CreateMailRule
             $folder = $this->string($input, 'folder');
 
             $accountFolders = MailFolder::query()
-                ->where('mail_account_id', (int) $input['mail_account_id'])
+                ->where('mail_account_id', Payload::int($input, 'mail_account_id'))
                 ->get(['local_name'])
                 ->map(fn (MailFolder $row): string => $row->local_name)
                 ->all();
@@ -83,7 +84,7 @@ class CreateMailRule
      * What is wrong with a value the validator lets through but the operator
      * cannot use, or null when nothing is.
      *
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      */
     public function problem(array $input): ?string
     {
@@ -106,7 +107,7 @@ class CreateMailRule
      * Stores input that has passed validator() and problem(). Adding a rule
      * that already exists returns that rule.
      *
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      */
     public function create(User $user, array $input): MailRule
     {
@@ -114,7 +115,7 @@ class CreateMailRule
 
         return MailRule::firstOrCreate([
             'user_id' => $user->id,
-            'mail_account_id' => blank($input['mail_account_id'] ?? null) ? null : (int) $input['mail_account_id'],
+            'mail_account_id' => blank($input['mail_account_id'] ?? null) ? null : Payload::int($input, 'mail_account_id'),
             'field' => $this->string($input, 'field'),
             'operator' => $this->string($input, 'operator'),
             'value' => $this->value($input),
@@ -130,7 +131,7 @@ class CreateMailRule
      * validator(), problem() and create() in one, for callers without a form
      * to redirect back to.
      *
-     * @param  array<string, mixed>  $input
+     * @param  array<mixed>  $input
      *
      * @throws ValidationException
      */
@@ -147,13 +148,13 @@ class CreateMailRule
         return $this->create($user, $input);
     }
 
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     protected function value(array $input): string
     {
         return mb_strtolower(RuleMatcher::clean($this->string($input, 'value')));
     }
 
-    /** @param  array<string, mixed>  $input */
+    /** @param  array<mixed>  $input */
     protected function string(array $input, string $key): string
     {
         $value = $input[$key] ?? '';
