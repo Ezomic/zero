@@ -1,0 +1,74 @@
+<?php
+
+namespace App\Services\Assistant;
+
+use Anthropic\Client;
+use Anthropic\RequestOptions;
+use GuzzleHttp\Client as Guzzle;
+
+/**
+ * The assistant's requests to the Messages API.
+ *
+ * Server-side fallbacks are on: when the model declines for policy reasons,
+ * the API retries on its default substitute instead of the turn just
+ * stopping. The whole conversation is cached from the top, so each turn of
+ * a tool loop pays full price only for what is new.
+ */
+class ClaudeAssistantModel implements AssistantModel
+{
+    public const TIMEOUT_SECONDS = 300;
+
+    protected const MAX_TOKENS = 16000;
+
+    public function configured(): bool
+    {
+        return $this->key() !== '';
+    }
+
+    public function reply(string $system, array $messages, array $tools): AssistantReply
+    {
+        $client = new Client(
+            apiKey: $this->key(),
+            requestOptions: RequestOptions::with(
+                maxRetries: 2,
+                transporter: new Guzzle(['timeout' => self::TIMEOUT_SECONDS]),
+            ),
+            // Tracing can export message content, and mail must not leave this request.
+            openTelemetry: false,
+        );
+
+        $message = $client->beta->messages->create(
+            maxTokens: self::MAX_TOKENS,
+            messages: $messages,
+            model: $this->config('model', 'claude-opus-5-5'),
+            cacheControl: ['type' => 'ephemeral'],
+            fallbacks: 'default',
+            outputConfig: ['effort' => $this->config('effort', 'medium')],
+            system: $system,
+            tools: $tools,
+            betas: ['server-side-fallback-2026-07-01'],
+        );
+
+        /** @var list<array<string, mixed>> $content */
+        $content = json_decode((string) json_encode($message->content), true) ?: [];
+
+        return new AssistantReply(
+            content: $content,
+            stopReason: (string) $message->stopReason,
+            inputTokens: (int) ($message->usage->inputTokens ?? 0),
+            outputTokens: (int) ($message->usage->outputTokens ?? 0),
+        );
+    }
+
+    protected function key(): string
+    {
+        return $this->config('key', '');
+    }
+
+    protected function config(string $name, string $default): string
+    {
+        $value = config("services.anthropic.{$name}");
+
+        return is_string($value) && trim($value) !== '' ? trim($value) : $default;
+    }
+}

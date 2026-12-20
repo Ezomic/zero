@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\Auth\GoogleOAuthController;
 use App\Http\Controllers\Auth\MicrosoftOAuthController;
 use App\Http\Controllers\CalendarEventController;
@@ -124,6 +125,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/auth/microsoft/callback', [MicrosoftOAuthController::class, 'callback'])->name('auth.microsoft.callback');
 
     Route::get('/security', [SecurityController::class, 'show'])->name('security.show');
+
+    Route::get('/assistant', [AssistantController::class, 'index'])->name('assistant.index');
+    Route::post('/assistant', [AssistantController::class, 'store'])->middleware('throttle:assistant')->name('assistant.store');
+    Route::get('/assistant/{conversation}', [AssistantController::class, 'show'])->whereNumber('conversation')->name('assistant.show');
+    Route::post('/assistant/{conversation}/messages', [AssistantController::class, 'message'])->whereNumber('conversation')->middleware('throttle:assistant')->name('assistant.message');
+    Route::post('/assistant/{conversation}/retry', [AssistantController::class, 'retry'])->whereNumber('conversation')->name('assistant.retry');
+    Route::post('/assistant/actions/{action}/approve', [AssistantController::class, 'approve'])->whereNumber('action')->name('assistant.approve');
+    Route::post('/assistant/actions/{action}/decline', [AssistantController::class, 'decline'])->whereNumber('action')->name('assistant.decline');
 });
 
 require __DIR__.'/auth.php';

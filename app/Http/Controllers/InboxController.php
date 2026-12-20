@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Mail\BuildScopedEmailQuery;
+use App\Actions\Mail\MoveThread;
 use App\Actions\Mail\QueueMirrorAction;
 use App\Actions\Mail\ReadInvitations;
 use App\Concerns\InteractsWithCurrentUser;
@@ -38,6 +39,7 @@ class InboxController extends Controller
         protected QueueMirrorAction $queueMirror,
         protected ReadInvitations $readInvitations,
         protected BuildScopedEmailQuery $scopedQuery,
+        protected MoveThread $moveThread,
     ) {}
 
     /**
@@ -376,24 +378,7 @@ class InboxController extends Controller
 
         abort_unless($targetExists, 422, 'Unknown target folder.');
 
-        foreach ($this->threadEmails($email)->get() as $message) {
-            // The old uid was only ever valid within the source folder — IMAP
-            // UIDs aren't unique across folders, so keeping it here risks
-            // colliding with an unrelated message already filed under the
-            // destination folder. Null it locally (the job carries the old
-            // value separately so it can still find the real message) until
-            // the real move reports back the uid the message
-            // actually got in its destination.
-            //
-            // Queued before the row moves: QueueMirrorAction records
-            // `remote_folder_path ?: folder`, so queueing after the update
-            // stamps the destination as the action's source folder whenever
-            // remote_folder_path is null, and the drain then looks for the
-            // uid in the folder the message has not reached yet.
-            $sourceUid = $message->uid;
-            $this->queueMirror->handle($message, 'move:'.$folder, $sourceUid);
-            $message->update(['folder' => $folder, 'uid' => null]);
-        }
+        $this->moveThread->handle($email, $folder);
 
         return redirect()->route('inbox.index')->with('status', 'Moved to '.$folder.'.');
     }

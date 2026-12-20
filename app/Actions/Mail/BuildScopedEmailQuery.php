@@ -80,7 +80,7 @@ class BuildScopedEmailQuery
      *
      * @param  Builder<Email>  $base
      */
-    protected function applySearch(Builder $base, string $q): void
+    public function applySearch(Builder $base, string $q): void
     {
         $driver = $base->getModel()->getConnection()->getDriverName();
 

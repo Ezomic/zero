@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Services\Assistant\AssistantModel;
+use App\Services\Assistant\ClaudeAssistantModel;
 use App\Database\PostgresConnection;
 use Closure;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -25,6 +27,8 @@ class AppServiceProvider extends ServiceProvider
         // See PostgresConnection: mail text PostgreSQL would refuse is cleaned
         // on the way in rather than failing the sync (ZERO-149).
         Connection::resolverFor('pgsql', fn (PDO|Closure $connection, string $database, string $prefix, array $config) => new PostgresConnection($connection, $database, $prefix, $config));
+
+        $this->app->bind(AssistantModel::class, ClaudeAssistantModel::class);
     }
 
     /**
@@ -33,6 +37,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Event::listen(SocialiteWasCalled::class, GraphExtendSocialite::class);
+
+        // Every assistant message costs an API call, so a stuck key or a
+        // runaway script stops at a human pace.
+        RateLimiter::for('assistant', fn (Request $request) => Limit::perMinute(20)->by('user:'.$request->user()?->getAuthIdentifier()));
 
         RateLimiter::for('login', function (Request $request) {
             $limits = [Limit::perMinute(5)->by('ip:'.$request->ip())];
