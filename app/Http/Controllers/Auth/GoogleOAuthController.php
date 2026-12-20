@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncMailAccountJob;
 use App\Models\MailAccount;
+use App\Support\OAuthMailScope;
 use Illuminate\Http\RedirectResponse;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\AbstractProvider;
@@ -42,6 +43,15 @@ class GoogleOAuthController extends Controller
             return redirect()
                 ->route('accounts.index')
                 ->with('error', 'Google did not return a refresh token. Revoke app access at myaccount.google.com/permissions and try connecting again.');
+        }
+
+        // Google shows mail access as its own checkbox; left unticked, the
+        // tokens can't open the mailbox and IMAP later fails with a bare
+        // "Invalid credentials". Stop here and say which box it was.
+        if (! OAuthMailScope::userAllowsMail($googleUser, ['https://mail.google.com/'])) {
+            return redirect()
+                ->route('accounts.index')
+                ->with('error', 'Google connected without access to your mail, so Zero can\'t read it. Connect Gmail again and, on Google\'s permission screen, tick the box to read, compose, send and permanently delete your email (or choose "Select all").');
         }
 
         $account = MailAccount::updateOrCreate(
