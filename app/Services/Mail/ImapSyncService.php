@@ -577,7 +577,7 @@ class ImapSyncService
             $email = $action->email;
             $newUid = $newUids[(int) $action->uid] ?? null;
 
-            if ($email && (string) $email->uid === (string) $action->uid) {
+            if ($email && $this->stillAddressedBy($email, $action)) {
                 $newUid === null
                     ? $this->forgetRemoteCopy($email)
                     : $email->update(['uid' => (string) $newUid, 'remote_folder_path' => $targetPath]);
@@ -634,6 +634,18 @@ class ImapSyncService
     }
 
     /**
+     * Whether the move's outcome is still the email's to take. Moving in Zero
+     * clears the email's UID straight away (rules, the move button, triage),
+     * and the queued move carries the old one, so an empty UID is the normal
+     * case, not a sign the row moved on. Only a different UID means a sync or
+     * a later action has already placed it, and then it is left alone.
+     */
+    protected function stillAddressedBy(Email $email, PendingMirrorAction $action): bool
+    {
+        return $email->uid === null || $email->uid === '' || (string) $email->uid === (string) $action->uid;
+    }
+
+    /**
      * The message left its folder on the server, but where it landed is not
      * known. Its UID belonged to the old folder, so it can't stay (a later
      * action would reach whatever message holds that UID in the new folder).
@@ -677,7 +689,7 @@ class ImapSyncService
             // never succeed, so the move is done.
             $action->delete();
 
-            if ((string) $email->uid === (string) $action->uid) {
+            if ($this->stillAddressedBy($email, $action)) {
                 $this->forgetRemoteCopy($email);
             }
         } catch (\Throwable $e) {
