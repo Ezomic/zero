@@ -94,7 +94,11 @@
 
         <footer class="lp-foot">
             <span>Zero &mdash; a mail client by Thijssen Software</span>
-            <a href="{{ route('login') }}">Sign in</a>
+            <span style="display:flex; gap:18px;">
+                <a href="{{ route('privacy') }}">Privacy policy</a>
+                <a href="{{ route('terms') }}">Terms of service</a>
+                <a href="{{ route('login') }}">Sign in</a>
+            </span>
         </footer>
     </div>
 
