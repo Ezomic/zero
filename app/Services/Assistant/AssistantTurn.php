@@ -2,6 +2,8 @@
 
 namespace App\Services\Assistant;
 
+use Anthropic\Core\Exceptions\AuthenticationException;
+use Anthropic\Core\Exceptions\PermissionDeniedException;
 use App\Models\AssistantAction;
 use App\Models\AssistantConversation;
 use App\Models\AssistantMessage;
@@ -78,6 +80,9 @@ class AssistantTurn
             }
 
             $this->finish($conversation, AssistantConversation::IDLE, 'Stopped after '.self::MAX_STEPS.' steps. Ask again to continue.');
+        } catch (AuthenticationException|PermissionDeniedException $e) {
+            Log::warning('Assistant turn refused by the API.', ['conversation' => $conversation->id, 'exception' => $e::class]);
+            $this->finish($conversation, AssistantConversation::FAILED, 'Anthropic refused the API key. Check ANTHROPIC_API_KEY.');
         } catch (\Throwable $e) {
             Log::warning('Assistant turn failed.', ['conversation' => $conversation->id, 'exception' => $e::class, 'message' => $e->getMessage()]);
             $this->finish($conversation, AssistantConversation::FAILED, 'Claude could not be reached. Try again in a moment.');

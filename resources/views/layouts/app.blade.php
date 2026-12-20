@@ -50,6 +50,10 @@
                 <a href="{{ route('compose.create') }}" class="topbar-compose">
                     <svg class="ic-sm"><use href="#i-plus"/></svg>Compose
                 </a>
+                <button type="button" class="icon-btn assistant-toggle" title="Claude (.)" aria-label="Open Claude"
+                        x-data x-on:click="$dispatch('assistant:toggle')">
+                    <svg class="ic"><use href="#i-sparkle"/></svg>
+                </button>
                 @include('partials.portal-switcher')
                 @if (\Thijssensoftware\SnagClient\Snag::shouldRender())
                     <button type="button" class="icon-btn" id="reportProblem" title="Report a problem" aria-label="Report a problem" hidden>
@@ -338,6 +342,10 @@
                         case 'c':
                             location.href = routes.compose;
                             break;
+                        case '.':
+                            e.preventDefault();
+                            window.dispatchEvent(new CustomEvent('assistant:toggle'));
+                            break;
                         case '/':
                             e.preventDefault();
                             document.querySelector('input[name="q"]')?.focus();
@@ -393,6 +401,7 @@
                             ['#', 'Delete focused conversation'],
                             ['r', 'Reply to focused conversation'],
                             ['c', 'Compose new message'],
+                            ['.', 'Open or close Claude'],
                             ['/', 'Focus search'],
                             ['gi', 'Go to Inbox'],
                             ['gs', 'Go to Sent'],
@@ -417,6 +426,7 @@
     @yield('scripts')
 
     @auth
+        @include('partials.assistant-panel')
         <x-outgoing-status />
 
         <div id="new-email-toast" class="hidden card" style="position:fixed; bottom:16px; right:16px; z-index:50; max-width:22rem; box-shadow:var(--shadow); padding:14px; align-items:flex-start; gap:10px; cursor:pointer;" onclick="window.location.reload()">
