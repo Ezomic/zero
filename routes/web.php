@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\Auth\GoogleOAuthController;
 use App\Http\Controllers\Auth\MicrosoftOAuthController;
 use App\Http\Controllers\CalendarEventController;
@@ -9,6 +10,7 @@ use App\Http\Controllers\DraftController;
 use App\Http\Controllers\EmailAttachmentController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\MailAccountController;
+use App\Http\Controllers\MailFolderController;
 use App\Http\Controllers\MailRuleController;
 use App\Http\Controllers\OutgoingMessageController;
 use App\Http\Controllers\SavedSearchController;
@@ -113,6 +115,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/accounts/{account}', [MailAccountController::class, 'destroy'])->name('accounts.destroy');
     Route::post('/accounts/sync', [MailAccountController::class, 'syncAll'])->name('accounts.syncAll');
     Route::post('/accounts/{account}/sync', [MailAccountController::class, 'sync'])->name('accounts.sync');
+    Route::post('/accounts/{account}/folders', [MailFolderController::class, 'store'])->name('folders.store');
     Route::post('/accounts/{account}/reenable', [MailAccountController::class, 'reenable'])->name('accounts.reenable');
 
     Route::get('/auth/google/redirect', [GoogleOAuthController::class, 'redirect'])->name('auth.google.redirect');
@@ -122,6 +125,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/auth/microsoft/callback', [MicrosoftOAuthController::class, 'callback'])->name('auth.microsoft.callback');
 
     Route::get('/security', [SecurityController::class, 'show'])->name('security.show');
+
+    Route::get('/assistant', [AssistantController::class, 'index'])->name('assistant.index');
+    Route::post('/assistant', [AssistantController::class, 'store'])->middleware('throttle:assistant')->name('assistant.store');
+    Route::get('/assistant/{conversation}', [AssistantController::class, 'show'])->whereNumber('conversation')->name('assistant.show');
+    Route::post('/assistant/{conversation}/messages', [AssistantController::class, 'message'])->whereNumber('conversation')->middleware('throttle:assistant')->name('assistant.message');
+    Route::post('/assistant/{conversation}/retry', [AssistantController::class, 'retry'])->whereNumber('conversation')->name('assistant.retry');
+    Route::post('/assistant/actions/{action}/approve', [AssistantController::class, 'approve'])->whereNumber('action')->name('assistant.approve');
+    Route::post('/assistant/actions/{action}/decline', [AssistantController::class, 'decline'])->whereNumber('action')->name('assistant.decline');
 });
 
 require __DIR__.'/auth.php';

@@ -96,6 +96,10 @@
                 <p class="snooze-note">Only in Zero. The message stays where it is on the mail server.</p>
             </div>
         </div>
+        <button type="button" class="icon-btn" title="Summarize with Claude" aria-label="Summarize with Claude"
+                x-data x-on:click="window.dispatchEvent(new CustomEvent('assistant:ask', { detail: { message: 'Summarize this conversation', context: { email_id: {{ $email->id }}, account_id: {{ $email->mail_account_id }} } } }))">
+            <svg class="ic-sm"><use href="#i-sparkle"/></svg>
+        </button>
         <form method="POST" action="{{ route('inbox.markUnread', $email) }}">
             @csrf
             <button class="icon-btn" title="Mark unread"><svg class="ic-sm"><use href="#i-check"/></svg></button>

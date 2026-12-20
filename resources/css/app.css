@@ -147,6 +147,9 @@ svg{ display:block; flex-shrink:0; }
 .folder-item .unreadct{ color:var(--text-faint); font-size:11px; font-weight:700; flex-shrink:0; font-variant-numeric:tabular-nums; }
 .folder-item.active .unreadct{ color:var(--accent-text); }
 .folder-empty{ padding:6px 9px 6px 22px; font-size:11.5px; color:var(--text-faint); font-style:italic; }
+.folder-new-toggle{ width:100%; background:none; border:none; font:inherit; text-align:left; cursor:pointer; color:var(--text-faint); }
+.folder-new-form{ display:flex; gap:6px; padding:4px 9px 4px 22px; }
+.folder-new-form input{ flex:1; min-width:0; font:inherit; font-size:12.5px; padding:4px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg-2); color:var(--text); }
 .rail-acct-label{ display:flex; align-items:center; gap:7px; text-transform:none; letter-spacing:normal; color:var(--text); }
 .rail-acct-label .acct-dot{ width:9px; height:9px; }
 .rail-acct-label .acct-em{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; font-size:12px; }
@@ -610,3 +613,57 @@ svg{ display:block; flex-shrink:0; }
 .star-toggle.on svg{ fill:#F5A524; }
 .btn.starred{ color:#F5A524; }
 .btn.starred svg{ fill:#F5A524; }
+
+/* ── Claude panel ─────────────────────────────────────────── */
+.assistant{ position:fixed; top:72px; right:16px; bottom:16px; width:min(420px, calc(100vw - 32px)); z-index:60;
+  display:flex; flex-direction:column; background:var(--bg-1); border:1px solid var(--border); border-radius:18px;
+  box-shadow:var(--shadow); overflow:hidden; }
+.assistant-head{ display:flex; align-items:center; gap:8px; padding:10px 10px 10px 14px; border-bottom:1px solid var(--border-soft);
+  color:var(--accent-text); }
+.assistant-history{ flex:1; min-width:0; font:inherit; font-size:13px; font-weight:600; color:var(--text); background:transparent;
+  border:1px solid transparent; border-radius:8px; padding:5px 6px; }
+.assistant-history:hover, .assistant-history:focus{ border-color:var(--border); background:var(--bg-2); }
+.assistant-log{ flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:10px; font-size:13.5px; line-height:1.5; }
+.assistant-item{ display:contents; }
+.assistant-empty{ color:var(--text-dim); display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+.assistant-empty p{ margin:0 0 4px; }
+.assistant-chip{ font:inherit; font-size:12.5px; padding:6px 11px; border-radius:999px; border:1px solid var(--border);
+  background:var(--bg-2); color:var(--text); cursor:pointer; }
+.assistant-chip:hover{ border-color:var(--accent); }
+.assistant-msg{ max-width:88%; padding:9px 12px; border-radius:14px; overflow-wrap:anywhere; }
+.assistant-msg.user{ align-self:flex-end; background:var(--accent-soft); color:var(--text); white-space:pre-wrap; border-bottom-right-radius:4px; }
+.assistant-msg.claude{ align-self:flex-start; background:var(--bg-2); border-bottom-left-radius:4px; }
+.assistant-msg.claude p{ margin:0 0 6px; } .assistant-msg.claude p:last-child{ margin-bottom:0; }
+.assistant-msg.claude ul, .assistant-msg.claude ol{ margin:2px 0 6px; padding-left:18px; }
+.assistant-msg.claude ul{ list-style:disc; } .assistant-msg.claude ol{ list-style:decimal; }
+.assistant-msg.claude code{ font-size:12px; padding:1px 4px; border-radius:4px; background:var(--bg-3); }
+.assistant-lookup{ display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-faint); }
+.assistant-action{ border:1px solid var(--accent); border-radius:12px; padding:10px 12px; background:var(--bg-1); }
+.assistant-action.done{ border-color:var(--border); }
+.assistant-action.declined, .assistant-action.failed{ border-color:var(--border); opacity:.75; }
+.assistant-action-summary{ font-weight:600; }
+.assistant-action-buttons{ display:flex; gap:6px; margin-top:8px; }
+.assistant-action-status{ margin-top:4px; font-size:12px; color:var(--text-dim); }
+.assistant-action.failed .assistant-action-status{ color:var(--danger); }
+.assistant-approve-all{ align-self:flex-start; }
+.assistant-working{ display:flex; align-items:center; gap:4px; font-size:12px; color:var(--text-faint); }
+.assistant-working span{ width:5px; height:5px; border-radius:50%; background:var(--accent); animation:assistant-dot 1s infinite ease-in-out; }
+.assistant-working span:nth-child(2){ animation-delay:.15s; } .assistant-working span:nth-child(3){ animation-delay:.3s; margin-right:4px; }
+@keyframes assistant-dot{ 0%,80%,100%{ opacity:.25; } 40%{ opacity:1; } }
+.assistant-note{ font-size:12.5px; color:var(--text-dim); padding:8px 10px; border-radius:10px; background:var(--bg-2);
+  display:flex; align-items:center; gap:8px; justify-content:space-between; }
+.assistant-note.error{ color:var(--danger); background:var(--danger-soft); }
+.assistant-note a{ color:var(--accent-text); }
+.assistant-compose{ display:flex; gap:8px; align-items:flex-end; padding:10px; border-top:1px solid var(--border-soft); }
+.assistant-compose textarea{ flex:1; resize:none; font:inherit; font-size:13.5px; padding:8px 10px; border-radius:10px;
+  border:1px solid var(--border); background:var(--bg-2); color:var(--text); max-height:160px; }
+.assistant-compose textarea:focus{ outline:none; border-color:var(--accent); }
+.assistant-compose button{ padding:9px 11px; }
+@media (max-width:768px){
+  .assistant{ top:0; right:0; bottom:0; width:100vw; border-radius:0; border:none; }
+}
+/* On a wide screen the page makes room for the panel, so the mail being
+   discussed stays in view; narrower, the panel covers the page. */
+@media (min-width:1440px){
+  body.assistant-open .main{ margin-right:calc(min(420px, 100vw - 32px) + 16px); }
+}

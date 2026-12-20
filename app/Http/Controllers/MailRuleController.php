@@ -3,17 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Mail\ApplyRuleToExistingMail;
+use App\Actions\Mail\CreateMailRule;
 use App\Concerns\InteractsWithCurrentUser;
 use App\Models\Email;
 use App\Models\MailFolder;
 use App\Models\MailRule;
-use App\Support\MailRules\RuleMatcher;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Validator as ValidationValidator;
 use Illuminate\View\View;
 
 /**
@@ -52,90 +50,20 @@ class MailRuleController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, CreateMailRule $rules): RedirectResponse
     {
         $user = $this->currentUser();
-        $ownAccounts = $user->mailAccounts()->pluck('id')->all();
+        $input = $request->all();
 
-        $validator = Validator::make($request->all(), [
-            'field' => ['required', Rule::in(MailRule::FIELDS)],
-            'operator' => ['required', Rule::in(MailRule::OPERATORS)],
-            'value' => ['required', 'string', 'max:'.MailRule::MAX_PATTERN],
-            'action' => ['required', Rule::in(MailRule::ACTIONS)],
-            'mail_account_id' => ['nullable', 'integer', Rule::in($ownAccounts)],
-            'folder' => ['nullable', 'string', 'max:255'],
-        ]);
+        $rules->validator($user, $input)->validate();
 
-        $validator->after(function (ValidationValidator $validator) use ($request): void {
-            $value = mb_strtolower(RuleMatcher::clean($request->string('value')->toString()));
+        $problem = $rules->problem($input);
 
-            if ($value === '') {
-                $validator->errors()->add('value', 'Enter something to match.');
-            }
-
-            // Lowercasing can lengthen a string (a dotted capital I becomes two
-            // characters), so the stored form is checked, not just the typed one.
-            if (mb_strlen($value) > MailRule::MAX_PATTERN) {
-                $validator->errors()->add('value', 'That is too long.');
-            }
-
-            if ($request->string('field')->toString() === MailRule::SUBJECT && $request->string('operator')->toString() === MailRule::DOMAIN) {
-                $validator->errors()->add('operator', 'A subject has no domain.');
-            }
-
-            if ($request->string('action')->toString() !== MailRule::FILE || $validator->errors()->isNotEmpty()) {
-                return;
-            }
-
-            if (! $request->filled('mail_account_id')) {
-                $validator->errors()->add('mail_account_id', 'Pick the account whose folder this files into.');
-
-                return;
-            }
-
-            $folder = $request->string('folder')->toString();
-
-            $accountFolders = MailFolder::query()
-                ->where('mail_account_id', $request->integer('mail_account_id'))
-                ->get(['local_name'])
-                ->map(fn (MailFolder $row): string => $row->local_name)
-                ->all();
-
-            // Compared exactly: a database collation that ignores case would let
-            // "WORK" through for a folder called "Work", and the rule would then
-            // never fire because the sync matches names exactly.
-            if (! in_array($folder, $accountFolders, true) || in_array(strtoupper($folder), MailRule::UNFILEABLE, true)) {
-                $validator->errors()->add('folder', 'Pick a folder on that account.');
-            }
-        });
-
-        $validator->validate();
-
-        $field = $request->string('field')->toString();
-        $operator = $request->string('operator')->toString();
-        $action = $request->string('action')->toString();
-        $value = mb_strtolower(RuleMatcher::clean($request->string('value')->toString()));
-
-        if ($operator === MailRule::IS && $field !== MailRule::SUBJECT && ! filter_var($value, FILTER_VALIDATE_EMAIL)) {
-            return back()->withInput()->with('error', 'That is not an email address.');
+        if ($problem !== null) {
+            return back()->withInput()->with('error', $problem);
         }
 
-        if ($operator === MailRule::DOMAIN && ! preg_match('/^[a-z0-9-]+(\.[a-z0-9-]+)+$/', $value)) {
-            return back()->withInput()->with('error', 'That is not a domain.');
-        }
-
-        MailRule::firstOrCreate([
-            'user_id' => $user->id,
-            'mail_account_id' => $request->filled('mail_account_id') ? $request->integer('mail_account_id') : null,
-            'field' => $field,
-            'operator' => $operator,
-            'value' => $value,
-            'action' => $action,
-            'folder' => $action === MailRule::FILE ? $request->string('folder')->toString() : null,
-        ], [
-            'position' => (MailRule::where('user_id', $user->id)->orderByDesc('position')->first()->position ?? 0) + 1,
-            'stop_on_match' => $request->boolean('stop_on_match'),
-        ]);
+        $rules->create($user, $input);
 
         return back()->with('status', 'Rule added. It applies to mail that arrives from now on.');
     }

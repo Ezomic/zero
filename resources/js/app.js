@@ -2,10 +2,12 @@ import Alpine from 'alpinejs';
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 import { watchMailFrames } from './mail-frame';
+import { assistant } from './assistant';
 
 watchMailFrames();
 
 window.Alpine = Alpine;
+Alpine.data('assistant', assistant);
 Alpine.start();
 
 // Only wire up Reverb when the feature is on. The client used to be built

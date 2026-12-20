@@ -192,6 +192,21 @@
                     <div class="folder-empty">No folders synced yet</div>
                 @endforelse
             </div>
+
+            <div class="folder-new" x-data="{ adding: {{ $errors->has('name') ? 'true' : 'false' }} }">
+                <button type="button" class="folder-item folder-new-toggle" x-show="! adding" x-on:click="adding = true; $nextTick(() => $refs.folderName.focus())">
+                    <svg class="fico"><use href="#i-plus"/></svg>
+                    <span class="n">New folder</span>
+                </button>
+                <form method="POST" action="{{ route('folders.store', $selectedAccount) }}" x-show="adding" x-cloak class="folder-new-form" x-on:keydown.escape="adding = false">
+                    @csrf
+                    <input type="text" name="name" x-ref="folderName" value="{{ old('name') }}" maxlength="100" placeholder="Folder name" aria-label="New folder name" required>
+                    <button type="submit" class="btn sm">Add</button>
+                </form>
+                @error('name')
+                    <div class="folder-empty" style="font-style:normal; color:var(--danger);">{{ $message }}</div>
+                @enderror
+            </div>
         </div>
     @endif
 </div>

@@ -66,4 +66,11 @@ return [
         'portal_cache_ttl' => (int) env('THIJSSENSOFTWARE_ID_PORTAL_TTL', 300),
     ],
 
+    // The assistant panel. Without a key the panel says it is not set up.
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+        'model' => env('ANTHROPIC_MODEL') ?: 'claude-opus-5-5',
+        'effort' => env('ANTHROPIC_EFFORT') ?: 'medium',
+    ],
+
 ];
