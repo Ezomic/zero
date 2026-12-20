@@ -49,7 +49,8 @@ class OAuthReconnectTest extends TestCase
         ]);
     }
 
-    private function fakeSocialite(string $driver, string $email): void
+    /** @param  list<string>|null  $scopes  what the provider reports as granted */
+    private function fakeSocialite(string $driver, string $email, ?array $scopes = null): void
     {
         $socialiteUser = new SocialiteUser;
         $socialiteUser->map([
@@ -60,6 +61,9 @@ class OAuthReconnectTest extends TestCase
         $socialiteUser->token = 'fresh-access-token';
         $socialiteUser->refreshToken = 'fresh-refresh-token';
         $socialiteUser->expiresIn = 3600;
+        if ($scopes !== null) {
+            $socialiteUser->setApprovedScopes($scopes);
+        }
 
         $provider = Mockery::mock(AbstractProvider::class);
         $provider->shouldReceive('user')->andReturn($socialiteUser);
@@ -138,5 +142,66 @@ class OAuthReconnectTest extends TestCase
         $this->assertFalse($account->is_active);
         $this->assertSame('error', $account->sync_status);
         Queue::assertNotPushed(SyncMailAccountJob::class);
+    }
+
+    /**
+     * Google lists mail access as its own checkbox. Left unticked, the tokens
+     * only cover the name and address and IMAP later fails with a bare
+     * "Invalid credentials", so the callback refuses and says why.
+     */
+    public function test_gmail_without_mail_access_is_refused_with_a_clear_message(): void
+    {
+        $this->fakeSocialite('google', 'new@gmail.com', ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/userinfo.email']);
+
+        $this->actingAs($this->user)
+            ->get(route('auth.google.callback'))
+            ->assertRedirect(route('accounts.index'))
+            ->assertSessionHas('error', fn (string $message) => str_contains($message, 'tick the box'));
+
+        $this->assertDatabaseMissing('mail_accounts', ['email_address' => 'new@gmail.com']);
+        Queue::assertNotPushed(SyncMailAccountJob::class);
+    }
+
+    public function test_a_refused_reconnect_leaves_the_existing_account_and_its_tokens_alone(): void
+    {
+        $account = $this->brokenAccount(MailAccount::PROVIDER_GMAIL, 'me@gmail.com');
+        $account->update(['oauth_access_token' => 'old-token']);
+        $this->fakeSocialite('google', 'me@gmail.com', ['openid', 'email', 'profile']);
+
+        $this->actingAs($this->user)->get(route('auth.google.callback'))->assertSessionHas('error');
+
+        $account->refresh();
+        $this->assertSame('old-token', $account->oauth_access_token);
+        $this->assertFalse($account->is_active);
+    }
+
+    public function test_gmail_with_mail_access_connects(): void
+    {
+        $this->fakeSocialite('google', 'new@gmail.com', ['openid', 'https://mail.google.com/', 'email', 'profile']);
+
+        $this->actingAs($this->user)
+            ->get(route('auth.google.callback'))
+            ->assertSessionHas('status');
+
+        $this->assertDatabaseHas('mail_accounts', ['email_address' => 'new@gmail.com', 'is_active' => true]);
+        Queue::assertPushed(SyncMailAccountJob::class);
+    }
+
+    public function test_microsoft_scopes_count_in_bare_or_graph_url_form(): void
+    {
+        $this->fakeSocialite('graph', 'me@outlook.com', ['openid', 'https://graph.microsoft.com/Mail.ReadWrite', 'https://graph.microsoft.com/Mail.Send']);
+
+        $this->actingAs($this->user)->get(route('auth.microsoft.callback'))->assertSessionHas('status');
+
+        $this->assertDatabaseHas('mail_accounts', ['email_address' => 'me@outlook.com']);
+    }
+
+    public function test_microsoft_without_mail_access_is_refused(): void
+    {
+        $this->fakeSocialite('graph', 'me@outlook.com', ['openid', 'User.Read', 'offline_access']);
+
+        $this->actingAs($this->user)->get(route('auth.microsoft.callback'))->assertSessionHas('error');
+
+        $this->assertDatabaseMissing('mail_accounts', ['email_address' => 'me@outlook.com']);
     }
 }

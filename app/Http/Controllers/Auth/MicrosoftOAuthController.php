@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Jobs\SyncMailAccountJob;
 use App\Models\MailAccount;
+use App\Support\OAuthMailScope;
 use Illuminate\Http\RedirectResponse;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\Two\AbstractProvider;
@@ -40,6 +41,12 @@ class MicrosoftOAuthController extends Controller
             return redirect()
                 ->route('accounts.index')
                 ->with('error', 'Microsoft did not return a refresh token. Try connecting again.');
+        }
+
+        if (! OAuthMailScope::userAllowsMail($msUser, ['Mail.ReadWrite'])) {
+            return redirect()
+                ->route('accounts.index')
+                ->with('error', 'Microsoft connected without access to your mail, so Zero can\'t read it. Connect again and accept every permission Microsoft asks for. A work or school account may need an administrator to allow Zero first.');
         }
 
         $account = MailAccount::updateOrCreate(
