@@ -5,15 +5,29 @@
     use App\Support\MailScope;
 
     $navUser = auth()->user();
-    $navAccounts = $navUser->mailAccounts()->with('folders')->get();
+    $navAccounts = $navUser->mailAccounts()->with('folders')->orderBy('id')->get();
     $draftsCount = $navUser->drafts()->count();
 
-    $selectedAccountId = request()->integer('account');
-    $selectedFolder = request()->get('folder', 'INBOX');
+    // The account pills above the list pick the account, and the Mail and More
+    // links keep it, so the rail always talks about the same mail as the list.
+    $selectedAccountId = request()->filled('account') ? request()->integer('account') : null;
     $selectedAccount = $selectedAccountId ? $navAccounts->firstWhere('id', $selectedAccountId) : null;
+    $scopedIds = $selectedAccount ? [$selectedAccount->id] : $navAccounts->pluck('id')->all();
+    $withAccount = fn (array $params = []): array => array_filter([...$params, 'account' => $selectedAccount?->id]);
 
-    // Unread per folder for the selected account (plus the unified inbox count
-    // for the smart view) — one grouped query, no N+1.
+    $onList = request()->routeIs('inbox.index');
+    $selectedFolder = request()->get('folder', 'INBOX');
+    $isPlainFolder = $onList && ! request()->boolean('archived') && ! request()->boolean('starred') && ! request()->boolean('unread');
+
+    $isInbox = (request()->routeIs('inbox.show') || $isPlainFolder) && $selectedFolder === 'INBOX';
+    $isUnread = $onList && request()->boolean('unread');
+    $isStarred = $onList && request()->boolean('starred');
+    $isArchived = $onList && request()->boolean('archived');
+    $isSent = $isPlainFolder && $selectedFolder === 'SENT';
+    $isDrafts = request()->routeIs('drafts.index');
+    $isTrash = $isPlainFolder && $selectedFolder === 'TRASH';
+
+    // Unread per account and folder in one grouped query, no N+1.
     $unreadByFolder = Email::query()
         ->whereIn('mail_account_id', $navAccounts->pluck('id'))
         ->where('is_read', false)
@@ -26,23 +40,16 @@
         ->groupBy('mail_account_id')
         ->map(fn ($rows) => $rows->pluck('c', 'folder'));
 
-    $inboxUnread = ($navAccounts->pluck('id')->flatMap(fn ($id) => [$unreadByFolder[$id]['INBOX'] ?? 0])->sum());
-    $canonicalOrder = ['INBOX', 'SENT', 'DRAFTS', 'TRASH'];
-
-    $isInbox = request()->routeIs('inbox.index', 'inbox.show') && ! request()->boolean('archived') && request()->get('folder', 'INBOX') === 'INBOX' && ! request()->filled('account') && ! request()->boolean('starred') && ! request()->boolean('unread');
-    $isSent = request()->routeIs('inbox.index') && request()->get('folder') === 'SENT' && ! request()->filled('account');
-    $isTrash = request()->routeIs('inbox.index') && request()->get('folder') === 'TRASH' && ! request()->filled('account');
-    $isArchived = request()->routeIs('inbox.index') && request()->boolean('archived');
-    $isStarred = request()->routeIs('inbox.index') && request()->boolean('starred');
-    $isUnread = request()->routeIs('inbox.index') && request()->boolean('unread');
+    $scopedUnread = $unreadByFolder->only($scopedIds);
+    $inboxUnread = $scopedUnread->sum(fn ($folders) => $folders['INBOX'] ?? 0);
     // Summed per account first: flattening would merge the accounts' folder
     // keys, so one account's INBOX count would overwrite another's.
-    $unreadCount = $unreadByFolder->sum(fn ($folders) => $folders->filter(fn ($c, $folder) => MailScope::countsTowardUnread((string) $folder))->sum());
+    $unreadCount = $scopedUnread->sum(fn ($folders) => $folders->filter(fn ($c, $folder) => MailScope::countsTowardUnread((string) $folder))->sum());
 
     // One indexed count for the whole rail, in the same spirit as the grouped
     // unread query above: no per-account or per-view query (ZERO-113).
     $starredCount = Email::query()
-        ->whereIn('mail_account_id', $navAccounts->pluck('id'))
+        ->whereIn('mail_account_id', $scopedIds)
         ->where('is_starred', true)
         ->where('is_deleted', false)
         ->count();
@@ -59,48 +66,46 @@
     // search per saved view on every render (ZERO-120).
     $savedSearches = $navUser->savedSearches;
     $savedCounts = app(SavedSearchCounts::class)->forUser($navUser, $savedSearches);
-    $activeSavedId = request()->routeIs('inbox.index')
+    $activeSavedId = $onList
         ? $savedSearches->first(fn ($s) => MailScope::fromSavedSearch($s)->matchesRequest(request()))?->id
         : null;
+
+    // The accounts' own folders. Inbox, Sent, Drafts and Trash are left out:
+    // they have one place each, under Mail and More.
+    $folderGroups = ($selectedAccount ? collect([$selectedAccount]) : $navAccounts)
+        ->map(fn ($account) => [
+            'account' => $account,
+            'folders' => $account->folders
+                ->reject(fn ($folder) => in_array($folder->local_name, ['INBOX', 'SENT', 'DRAFTS', 'TRASH'], true))
+                ->sortBy(fn ($folder) => mb_strtolower($folder->local_name))
+                ->values(),
+        ])
+        ->filter(fn ($group) => $group['folders']->isNotEmpty())
+        ->values();
+    $folderTotal = $folderGroups->sum(fn ($group) => $group['folders']->count());
+    $showAccountHeads = ! $selectedAccount && $folderGroups->count() > 1;
+    $count = fn (int $n): string => $n > 99 ? '99+' : (string) $n;
+    $inMore = $isSent || $isDrafts || $isArchived || $isTrash;
 @endphp
 
 <div class="rail-scroll">
-    <div class="nav-label">Views</div>
+    <div class="nav-label">Mail</div>
     <div class="nav-section">
-        <a href="{{ route('inbox.index') }}" class="nav-item {{ $isInbox ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-inbox"/></svg>Unified inbox
-            @if ($inboxUnread > 0)<span class="count">{{ $inboxUnread > 99 ? '99+' : $inboxUnread }}</span>@endif
+        <a href="{{ route('inbox.index', $withAccount()) }}" class="nav-item {{ $isInbox ? 'active' : '' }}">
+            <svg class="ic"><use href="#i-inbox"/></svg>Inbox
+            @if ($inboxUnread > 0)<span class="count">{{ $count($inboxUnread) }}</span>@endif
         </a>
-        <a href="{{ route('inbox.index', ['unread' => 1]) }}" class="nav-item {{ $isUnread ? 'active' : '' }}">
+        <a href="{{ route('inbox.index', $withAccount(['unread' => 1])) }}" class="nav-item {{ $isUnread ? 'active' : '' }}">
             <svg class="ic"><use href="#i-unread"/></svg>Unread
-            @if ($unreadCount > 0)<span class="count">{{ $unreadCount > 99 ? '99+' : $unreadCount }}</span>@endif
+            @if ($unreadCount > 0)<span class="count">{{ $count($unreadCount) }}</span>@endif
         </a>
-        <a href="{{ route('inbox.index', ['folder' => 'SENT']) }}" class="nav-item {{ $isSent ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-sent"/></svg>Sent
-        </a>
-        <a href="{{ route('drafts.index') }}" class="nav-item {{ request()->routeIs('drafts.index') ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-draft"/></svg>Drafts
-            @if ($draftsCount > 0)<span class="count">{{ $draftsCount }}</span>@endif
-        </a>
-        <a href="{{ route('inbox.index', ['folder' => 'TRASH']) }}" class="nav-item {{ $isTrash ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-trash"/></svg>Trash
-        </a>
-        <a href="{{ route('inbox.index', ['starred' => 1]) }}" class="nav-item {{ $isStarred ? 'active' : '' }}">
+        <a href="{{ route('inbox.index', $withAccount(['starred' => 1])) }}" class="nav-item {{ $isStarred ? 'active' : '' }}">
             <svg class="ic"><use href="#i-star"/></svg>Starred
-            @if ($starredCount > 0)<span class="count">{{ $starredCount > 99 ? '99+' : $starredCount }}</span>@endif
-        </a>
-        <a href="{{ route('inbox.index', ['archived' => 1]) }}" class="nav-item {{ $isArchived ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-archive"/></svg>Archived
+            @if ($starredCount > 0)<span class="count">{{ $count($starredCount) }}</span>@endif
         </a>
         <a href="{{ route('snoozed.index') }}" class="nav-item {{ request()->routeIs('snoozed.index') ? 'active' : '' }}">
             <svg class="ic"><use href="#i-calendar"/></svg>Snoozed
-            @if ($snoozedCount > 0)<span class="count">{{ $snoozedCount > 99 ? '99+' : $snoozedCount }}</span>@endif
-        </a>
-        <a href="{{ route('attachments.index') }}" class="nav-item {{ request()->routeIs('attachments.index') ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-clip"/></svg>Attachments
-        </a>
-        <a href="{{ route('mailRules.index') }}" class="nav-item {{ request()->routeIs('mailRules.*') ? 'active' : '' }}">
-            <svg class="ic"><use href="#i-archive"/></svg>Rules
+            @if ($snoozedCount > 0)<span class="count">{{ $count($snoozedCount) }}</span>@endif
         </a>
     </div>
 
@@ -119,80 +124,64 @@
                     @if ($savedMissing)
                         <span class="count saved-gone" title="Account removed">!</span>
                     @elseif (($savedCounts[$saved->id] ?? 0) > 0)
-                        <span class="count">{{ $savedCounts[$saved->id] > 99 ? '99+' : $savedCounts[$saved->id] }}</span>
+                        <span class="count">{{ $count($savedCounts[$saved->id]) }}</span>
                     @endif
                 </a>
             @endforeach
         </div>
     @endif
 
-    {{-- Folders of the account picked in the top selector. No account picked =
-         unified view, so only the smart views above are shown. --}}
-    @if ($selectedAccount)
-        @php
-            $folders = $selectedAccount->folders
-                ->sort(function ($a, $b) use ($canonicalOrder) {
-                    $ai = array_search($a->local_name, $canonicalOrder, true);
-                    $bi = array_search($b->local_name, $canonicalOrder, true);
+    <div class="rail-folders" x-data="{
+        filter: '',
+        matches(name) { return ! this.filter.length || name.toLowerCase().includes(this.filter.toLowerCase()) }
+    }">
+        <div class="nav-label">Folders</div>
 
-                    return match (true) {
-                        $ai !== false && $bi !== false => $ai <=> $bi,
-                        $ai !== false => -1,
-                        $bi !== false => 1,
-                        default => strcasecmp($a->local_name, $b->local_name),
-                    };
-                })
-                ->values();
-        @endphp
-
-        <div class="rail-accounts" x-data="{
-            filter: '',
-            matches(name) { return ! this.filter.length || name.toLowerCase().includes(this.filter.toLowerCase()) }
-        }">
-            <div class="nav-label rail-acct-label">
-                <span class="acct-dot" style="background:{{ $selectedAccount->color }}"></span>
-                <span class="acct-em">{{ $selectedAccount->display_name ?: $selectedAccount->email_address }}</span>
+        @if ($folderTotal > 8)
+            <div class="rail-filter">
+                <svg class="ic-sm"><use href="#i-search"/></svg>
+                <input type="text" placeholder="Filter folders&hellip;" x-model="filter" aria-label="Filter folders">
             </div>
+        @endif
 
-            @if ($folders->count() > 6)
-                <div class="rail-filter">
-                    <svg class="ic-sm"><use href="#i-search"/></svg>
-                    <input type="text" placeholder="Filter folders&hellip;" x-model="filter" aria-label="Filter folders">
+        @foreach ($folderGroups as $group)
+            @if ($showAccountHeads)
+                <div class="rail-acct-sub">
+                    <span class="acct-dot" style="background:{{ $group['account']->color }}"></span>
+                    <span class="acct-em">{{ $group['account']->display_name ?: $group['account']->email_address }}</span>
                 </div>
             @endif
 
             <div class="folders folders-flat">
-                @forelse ($folders as $folder)
+                @foreach ($group['folders'] as $folder)
                     @php
                         $label = MailFolder::displayName($folder->local_name);
                         $depth = min(substr_count($folder->local_name, '/'), 2);
-                        $unread = $unreadByFolder[$selectedAccount->id][$folder->local_name] ?? 0;
-                        $canonicalIcon = [
-                            'INBOX' => '#i-inbox',
-                            'SENT' => '#i-sent',
-                            'DRAFTS' => '#i-draft',
-                            'TRASH' => '#i-trash',
-                        ][$folder->local_name] ?? null;
-                        $active = request()->routeIs('inbox.index') && $selectedFolder === $folder->local_name;
+                        // Spam is a folder like any other, but its unread mail
+                        // is not mail waiting for you, so it gets no badge.
+                        $unread = MailScope::countsTowardUnread($folder->local_name)
+                            ? ($unreadByFolder[$group['account']->id][$folder->local_name] ?? 0)
+                            : 0;
+                        $active = $isPlainFolder && $selectedFolder === $folder->local_name && $selectedAccountId === $group['account']->id;
                     @endphp
-                    <a href="{{ route('inbox.index', ['account' => $selectedAccount->id, 'folder' => $folder->local_name]) }}"
+                    <a href="{{ route('inbox.index', ['account' => $group['account']->id, 'folder' => $folder->local_name]) }}"
                        class="folder-item depth-{{ $depth }} {{ $active ? 'active' : '' }}"
                        x-show="matches(@js($label))">
-                        @if ($canonicalIcon)
-                            <svg class="fico"><use href="{{ $canonicalIcon }}"/></svg>
-                        @else
-                            <svg class="fico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v9H3z"/></svg>
-                        @endif
+                        <svg class="fico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h6l2 2h10v9H3z"/></svg>
                         <span class="n">{{ $label }}</span>
                         @if ($unread > 0)
-                            <span class="unreadct">{{ $unread > 99 ? '99+' : $unread }}</span>
+                            <span class="unreadct">{{ $count($unread) }}</span>
                         @endif
                     </a>
-                @empty
-                    <div class="folder-empty">No folders synced yet</div>
-                @endforelse
+                @endforeach
             </div>
+        @endforeach
 
+        @if ($folderGroups->isEmpty())
+            <div class="folder-empty">No folders yet</div>
+        @endif
+
+        @if ($selectedAccount)
             <div class="folder-new" x-data="{ adding: {{ $errors->has('name') ? 'true' : 'false' }} }">
                 <button type="button" class="folder-item folder-new-toggle" x-show="! adding" x-on:click="adding = true; $nextTick(() => $refs.folderName.focus())">
                     <svg class="fico"><use href="#i-plus"/></svg>
@@ -207,6 +196,41 @@
                     <div class="folder-empty" style="font-style:normal; color:var(--danger);">{{ $message }}</div>
                 @enderror
             </div>
+        @endif
+    </div>
+
+    {{-- Sent, Drafts, Archived and Trash, folded away. Open while one of them
+         is showing; otherwise as it was last left. No unread badges here:
+         unread mail in Trash is not mail waiting for you. --}}
+    <div class="rail-more" x-data="{ open: @js($inMore) || localStorage.getItem('zero.rail.more') === '1' }">
+        <button type="button" class="nav-label rail-more-toggle" :aria-expanded="open"
+                x-on:click="open = ! open; localStorage.setItem('zero.rail.more', open ? '1' : '0')">
+            More
+            <svg class="ic-sm rail-more-chev" :class="open && 'open'"><use href="#i-chev"/></svg>
+        </button>
+        <div class="nav-section" x-show="open" x-cloak>
+            <a href="{{ route('inbox.index', $withAccount(['folder' => 'SENT'])) }}" class="nav-item {{ $isSent ? 'active' : '' }}">
+                <svg class="ic"><use href="#i-sent"/></svg>Sent
+            </a>
+            <a href="{{ route('drafts.index') }}" class="nav-item {{ $isDrafts ? 'active' : '' }}">
+                <svg class="ic"><use href="#i-draft"/></svg>Drafts
+                @if ($draftsCount > 0)<span class="count">{{ $draftsCount }}</span>@endif
+            </a>
+            <a href="{{ route('inbox.index', $withAccount(['archived' => 1])) }}" class="nav-item {{ $isArchived ? 'active' : '' }}">
+                <svg class="ic"><use href="#i-archive"/></svg>Archived
+            </a>
+            <a href="{{ route('inbox.index', $withAccount(['folder' => 'TRASH'])) }}" class="nav-item {{ $isTrash ? 'active' : '' }}">
+                <svg class="ic"><use href="#i-trash"/></svg>Trash
+            </a>
         </div>
-    @endif
+    </div>
+
+    <div class="rail-tools">
+        <a href="{{ route('mailRules.index') }}" class="{{ request()->routeIs('mailRules.*') ? 'active' : '' }}">
+            <svg class="ic-sm"><use href="#i-sparkle"/></svg>Rules
+        </a>
+        <a href="{{ route('attachments.index') }}" class="{{ request()->routeIs('attachments.index') ? 'active' : '' }}">
+            <svg class="ic-sm"><use href="#i-clip"/></svg>Attachments
+        </a>
+    </div>
 </div>
