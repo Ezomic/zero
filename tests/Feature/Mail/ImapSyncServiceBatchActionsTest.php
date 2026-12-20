@@ -434,4 +434,42 @@ class ImapSyncServiceBatchActionsTest extends TestCase
         $this->assertSame(1, $action->attempts);
         $this->assertSame('Unknown target folder: Nowhere', $action->last_error);
     }
+
+    /**
+     * Moving in Zero clears the email's UID before the move is queued, with
+     * the old UID on the action. The batch must still give it the new UID, or
+     * the next sync stores the moved message as a second row beside it (prod,
+     * 2026-12-20: 62 Gmail emails shown twice).
+     */
+    public function test_a_move_queued_the_usual_way_with_the_uid_already_cleared_takes_its_new_uid(): void
+    {
+        $this->outreachFolder();
+        $action = $this->queue('move:Outreach', '10');
+        $action->email->update(['folder' => 'Outreach', 'uid' => null]);
+
+        [$client, $connection] = $this->client();
+        $connection->shouldReceive('selectFolder')->once();
+        $connection->shouldReceive('moveManyMessages')->once()->andReturn($this->moveResponse(true, ['* OK [COPYUID 9 10 77]']));
+
+        (new TestableImapSyncServiceForBatch($client))->applyPendingActions($this->account, PendingMirrorAction::query()->pending()->get());
+
+        $email = $action->email->refresh();
+        $this->assertSame('77', $email->uid);
+        $this->assertFalse($email->is_deleted);
+    }
+
+    public function test_an_email_a_sync_already_placed_elsewhere_is_left_alone(): void
+    {
+        $this->outreachFolder();
+        $action = $this->queue('move:Outreach', '10');
+        $action->email->update(['folder' => 'Outreach', 'uid' => '300']);
+
+        [$client, $connection] = $this->client();
+        $connection->shouldReceive('selectFolder')->once();
+        $connection->shouldReceive('moveManyMessages')->once()->andReturn($this->moveResponse(true, ['* OK [COPYUID 9 10 77]']));
+
+        (new TestableImapSyncServiceForBatch($client))->applyPendingActions($this->account, PendingMirrorAction::query()->pending()->get());
+
+        $this->assertSame('300', $action->email->refresh()->uid);
+    }
 }
