@@ -127,6 +127,21 @@ class SearchTest extends TestCase
             DB::table('emails')->insert($chunk);
         }
 
+        if (DB::getDriverName() === 'pgsql') {
+            // Earlier tests insert mail and roll it back, and when autovacuum
+            // gets to emails in between it records the table as holding zero
+            // live rows. The planner then takes these 33k uncommitted rows
+            // for one, picks a nested loop that reruns the per-thread
+            // subquery for every row, and the inbox count hits the statement
+            // timeout. Whether autovacuum got there first depends on how long
+            // the suite has been running, which is why CI failed only some of
+            // the time. In production autovacuum keeps these statistics
+            // current, so give the test what a real mailbox of this size
+            // would have. ANALYZE sees this transaction's own rows, and the
+            // rollback discards the statistics with them.
+            DB::statement('ANALYZE emails');
+        }
+
         $this->assertGreaterThan(
             $bindLimit,
             DB::getDriverName() === 'pgsql'
