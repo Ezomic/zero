@@ -15,7 +15,9 @@ use App\Services\Mail\GraphMailSyncService;
 use App\Services\Mail\ImapSyncService;
 use App\Support\AppTimezone;
 use App\Support\MailScope;
+use App\Support\Payload;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -183,9 +185,12 @@ class InboxController extends Controller
             ->groupBy('thread_id')
             ->pluck('cnt', 'thread_id');
 
+        $accounts = $this->currentUser()->mailAccounts()->orderBy('id')->get();
+
         return [
             'emails' => $emails,
-            'accounts' => $this->currentUser()->mailAccounts()->get(),
+            'accounts' => $accounts,
+            'accountUnread' => $this->unreadInboxByAccount($accounts),
             'folder' => $folder,
             'showArchived' => $showArchived,
             'showStarred' => $showStarred,
@@ -547,6 +552,33 @@ class InboxController extends Controller
         });
 
         return array_map(fn (mixed $n): string => is_string($n) ? $n : '', $names);
+    }
+
+    /**
+     * Unread inbox mail per account, for the account pills: the same count as
+     * the Inbox badge in the top bar, split by account. One grouped query.
+     *
+     * @param  Collection<int, MailAccount>  $accounts
+     * @return array<int, int>
+     */
+    protected function unreadInboxByAccount(Collection $accounts): array
+    {
+        $counts = [];
+
+        Email::whereIn('mail_account_id', $accounts->map(fn (MailAccount $account): int => $account->id))
+            ->where('folder', 'INBOX')
+            ->where('is_read', false)
+            ->where('is_archived', false)
+            ->where('is_deleted', false)
+            ->notSnoozed()
+            ->selectRaw('mail_account_id, COUNT(*) as unread')
+            ->groupBy('mail_account_id')
+            ->get()
+            ->each(function (Email $row) use (&$counts): void {
+                $counts[$row->mail_account_id] = Payload::int($row->getAttributes(), 'unread');
+            });
+
+        return $counts;
     }
 
     protected function authorizeOwnership(Email $email): void
