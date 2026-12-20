@@ -30,15 +30,27 @@
                     </button>
                 </form>
             @endif
-            <form method="GET" action="{{ route('inbox.index') }}">
-                @if ($showArchived)<input type="hidden" name="archived" value="1">@endif
-                <select name="account" onchange="this.form.submit()" class="tb-account" title="Filter by account">
-                    <option value="">All accounts</option>
-                    @foreach ($accounts as $acc)
-                        <option value="{{ $acc->id }}" @selected($selectedAccountId == $acc->id)>{{ $acc->email_address }}</option>
-                    @endforeach
-                </select>
-            </form>
+            {{-- One pill per account. Clicking the selected one again goes back to
+                 every account together, which is also where the rail's Unified
+                 inbox leads. --}}
+            <nav class="account-pills" aria-label="Accounts">
+                @foreach ($accounts as $acc)
+                    @php
+                        $isSelected = $selectedAccountId === $acc->id;
+                        $unread = $accountUnread[$acc->id] ?? 0;
+                    @endphp
+                    <a href="{{ route('inbox.index', array_filter(['account' => $isSelected ? null : $acc->id, 'archived' => $showArchived ? 1 : null])) }}"
+                       class="account-pill {{ $isSelected ? 'active' : '' }}"
+                       @if ($isSelected) aria-current="page" @endif
+                       title="{{ $acc->email_address }}{{ $unread ? ' · '.$unread.' unread' : '' }}{{ $isSelected ? ' · click again for all accounts' : '' }}">
+                        <span class="acct-dot" style="background:{{ $acc->color }}"></span>
+                        <span class="account-pill-name">{{ $acc->display_name ?: $acc->email_address }}</span>
+                        @if ($unread > 0)
+                            <span class="account-pill-badge" aria-label="{{ $unread }} unread">{{ $unread > 99 ? '99+' : $unread }}</span>
+                        @endif
+                    </a>
+                @endforeach
+            </nav>
             <form method="POST" action="{{ route('accounts.syncAll') }}">
                 @csrf
                 @if ($selectedAccountId)<input type="hidden" name="account" value="{{ $selectedAccountId }}">@endif
