@@ -433,8 +433,10 @@ class ImapSyncService
             $this->deleteGroup($account, $client, $deletes);
         }
 
-        foreach ($actions->filter(fn (PendingMirrorAction $action) => $action->isMove()) as $action) {
-            $this->applyPendingMove($account, $client, $remotePath, $action);
+        $moves = $actions->filter(fn (PendingMirrorAction $action) => $action->isMove());
+
+        foreach ($moves->groupBy(fn (PendingMirrorAction $action) => $action->moveTarget()) as $target => $group) {
+            $this->moveGroup($account, $client, $remotePath, (string) $target, $group);
         }
     }
 
@@ -527,10 +529,125 @@ class ImapSyncService
     }
 
     /**
-     * Moves still go one at a time: only the high-level API reports back the
-     * UID the message was given in its destination, and without that every
-     * later action would address the wrong message. They do at least share the
-     * connection and folder select with the rest of the batch.
+     * Every move from this folder to one target goes out as a single UID MOVE.
+     * One at a time, each move looked the folder up again (a full LIST on
+     * Gmail) and downloaded the whole message, about 30 seconds apiece, so a
+     * few hundred rule moves took hours to reach the server.
+     *
+     * The server reports where each message landed in a COPYUID reply
+     * (UIDPLUS, RFC 4315; Gmail and Dovecot both send it), which keeps every
+     * stored UID right for later actions. If the set as a whole is refused,
+     * each message is tried on its own so one bad message cannot hold up the
+     * rest.
+     *
+     * @param  Collection<int, PendingMirrorAction>  $actions
+     */
+    protected function moveGroup(MailAccount $account, Client $client, string $remotePath, string $targetLocalName, Collection $actions): void
+    {
+        $targetPath = MailFolder::where('mail_account_id', $account->id)
+            ->where('local_name', $targetLocalName)
+            ->value('remote_path');
+
+        if (! is_string($targetPath) || $targetPath === '') {
+            $actions->each(fn (PendingMirrorAction $action) => $action->recordFailure("Unknown target folder: {$targetLocalName}"));
+
+            return;
+        }
+
+        $uids = array_keys($this->uidsFor($actions));
+
+        try {
+            $response = $client->getConnection()->moveManyMessages(array_map(strval(...), $uids), $targetPath);
+            $moved = $response->boolean();
+        } catch (\Throwable) {
+            $moved = false;
+        }
+
+        if (! $moved) {
+            foreach ($actions as $action) {
+                $this->applyPendingMove($account, $client, $remotePath, $action);
+            }
+
+            return;
+        }
+
+        $newUids = $this->copyUidMap($response->getResponse());
+
+        foreach ($actions as $action) {
+            $email = $action->email;
+            $newUid = $newUids[(int) $action->uid] ?? null;
+
+            if ($email && (string) $email->uid === (string) $action->uid) {
+                $newUid === null
+                    ? $this->forgetRemoteCopy($email)
+                    : $email->update(['uid' => (string) $newUid, 'remote_folder_path' => $targetPath]);
+            }
+
+            $action->delete();
+        }
+    }
+
+    /**
+     * Source UID => destination UID from the COPYUID codes in a MOVE or COPY
+     * reply ("OK [COPYUID 1 4,7:8 20:22]"). A server may split them over
+     * several lines, and both sides are UID sets in the same order.
+     *
+     * @return array<int, int>
+     */
+    protected function copyUidMap(mixed $lines): array
+    {
+        $map = [];
+        $text = is_array($lines) ? implode("\n", array_map(fn (mixed $line): string => is_string($line) ? $line : (is_array($line) ? implode(' ', array_filter($line, is_string(...))) : ''), $lines)) : '';
+
+        preg_match_all('/COPYUID\s+\d+\s+([\d:,]+)\s+([\d:,]+)/i', $text, $matches, PREG_SET_ORDER);
+
+        foreach ($matches as [, $from, $to]) {
+            $sources = $this->expandUidSet($from);
+            $targets = $this->expandUidSet($to);
+
+            if (count($sources) === count($targets)) {
+                $map += array_combine($sources, $targets);
+            }
+        }
+
+        return $map;
+    }
+
+    /** @return list<int> "4,7:9" as [4, 7, 8, 9] */
+    protected function expandUidSet(string $set): array
+    {
+        $uids = [];
+
+        foreach (explode(',', $set) as $part) {
+            [$from, $to] = array_pad(explode(':', $part, 2), 2, null);
+            $from = (int) $from;
+            $to = $to === null ? $from : (int) $to;
+
+            // A set from a server reply is a handful of ranges; a bound this
+            // far apart is not one, so it is ignored rather than expanded.
+            if ($from > 0 && $to >= $from && $to - $from < 100000) {
+                array_push($uids, ...range($from, $to));
+            }
+        }
+
+        return $uids;
+    }
+
+    /**
+     * The message left its folder on the server, but where it landed is not
+     * known. Its UID belonged to the old folder, so it can't stay (a later
+     * action would reach whatever message holds that UID in the new folder).
+     * The row is hidden and the next sync stores the message again from the
+     * server under the same ULID, rather than showing a stale twin beside it.
+     */
+    protected function forgetRemoteCopy(Email $email): void
+    {
+        $email->forceFill(['uid' => null, 'is_deleted' => true])->save();
+    }
+
+    /**
+     * One message at a time, for when the server refused a whole set. Looking
+     * the message up first tells a message that is gone from one that failed.
      */
     protected function applyPendingMove(MailAccount $account, Client $client, string $remotePath, PendingMirrorAction $action): void
     {
@@ -557,14 +674,11 @@ class ImapSyncService
             // The UID is no longer in the source folder: the move already
             // happened (a second move of the same message, another client, a
             // server-side filter) or the message was deleted. Retrying can
-            // never succeed, so the move is done. The old UID belongs to the
-            // source folder, so it goes too, or a later action would address
-            // whatever message holds that UID in the new folder; the next
-            // sync links the email to its copy again.
+            // never succeed, so the move is done.
             $action->delete();
 
             if ((string) $email->uid === (string) $action->uid) {
-                $email->forceFill(['uid' => null])->save();
+                $this->forgetRemoteCopy($email);
             }
         } catch (\Throwable $e) {
             $action->recordFailure($e->getMessage());
