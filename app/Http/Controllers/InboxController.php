@@ -312,7 +312,8 @@ class InboxController extends Controller
             return back()->with('status', 'Conversation unmuted.');
         }
 
-        MutedThread::create([
+        // A double click must not trip the unique index (ZERO-149).
+        MutedThread::firstOrCreate([
             'mail_account_id' => $email->mail_account_id,
             'thread_id' => $email->thread_id,
         ]);

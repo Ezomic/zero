@@ -13,7 +13,9 @@ use App\Services\Mail\ImapClientFactory;
 use App\Services\Mail\ImapSyncService;
 use App\Services\Mail\OAuthTokenRefresher;
 use Carbon\Carbon;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Mockery;
@@ -155,5 +157,37 @@ class ImapSyncServiceRulesTest extends TestCase
         $this->store($this->message(6, 'a@x.test', "Invoice \xFF\xFE 2026"));
 
         $this->assertDatabaseCount('emails', 1);
+    }
+
+    /**
+     * Two runs over one folder (the idle worker's and a scheduled one) can
+     * both find a uid missing and both insert it. The loser must not fail on
+     * the unique index, and must not apply rules a second time (ZERO-149).
+     */
+    public function test_a_message_another_run_stored_first_is_left_to_that_run(): void
+    {
+        $this->rule(MailRule::STAR, ['field' => 'from', 'operator' => 'contains', 'value' => 'a@x.test']);
+        $raced = false;
+
+        DB::listen(function (QueryExecuted $query) use (&$raced): void {
+            if ($raced || ! str_starts_with($query->sql, 'select') || ! str_contains($query->sql, '"uid" = ?')) {
+                return;
+            }
+
+            $raced = true;
+            Email::factory()->create([
+                'mail_account_id' => $this->account->id,
+                'folder' => 'INBOX',
+                'uid' => '41',
+                'subject' => 'Stored by the other run',
+            ]);
+        });
+
+        $this->store($this->message(41, 'a@x.test', 'Hello'));
+
+        $this->assertTrue($raced);
+        $this->assertSame(1, Email::query()->where('uid', '41')->count());
+        $this->assertSame('Stored by the other run', Email::query()->where('uid', '41')->value('subject'));
+        $this->assertSame(0, PendingMirrorAction::count());
     }
 }

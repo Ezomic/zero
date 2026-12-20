@@ -130,6 +130,15 @@ class MailAccount extends Model
                 $account->color = self::COLOR_PALETTE[array_rand(self::COLOR_PALETTE)];
             }
         });
+
+        // The database cascades both of these, but in one statement PostgreSQL
+        // can null an outgoing message's account and then check its token key
+        // against a token the same cascade has already removed, and refuse the
+        // delete. Removing the tokens first (which nulls the messages' token
+        // key) leaves the account delete only one thing to do (ZERO-149).
+        static::deleting(function (self $account) {
+            OutboundToken::query()->where('mail_account_id', $account->id)->delete();
+        });
     }
 
     public function unreadCount(): int

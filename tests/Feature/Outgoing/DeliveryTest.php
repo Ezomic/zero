@@ -76,8 +76,9 @@ class DeliveryTest extends TestCase
         config(['queue.default' => 'database']);
         Http::fake();
         $this->fakeSmtp();
-        if (! Schema::connection('sqlite_system')->hasTable('jobs')) {
-            Schema::connection('sqlite_system')->create('jobs', function ($table) {
+        $system = (string) config('queue.connections.database.connection');
+        if (! Schema::connection($system)->hasTable('jobs')) {
+            Schema::connection($system)->create('jobs', function ($table) {
                 $table->id();
                 $table->string('queue')->index();
                 $table->longText('payload');
@@ -87,17 +88,17 @@ class DeliveryTest extends TestCase
                 $table->unsignedInteger('created_at');
             });
         }
-        DB::connection('sqlite_system')->table('jobs')->delete();
+        DB::connection($system)->table('jobs')->delete();
 
         $message = $this->hold(MailAccount::factory()->create(['user_id' => $this->user->id]));
 
-        $row = DB::connection('sqlite_system')->table('jobs')->sole();
+        $row = DB::connection($system)->table('jobs')->sole();
         $this->assertSame($message->send_at->getTimestamp(), (int) $row->available_at);
 
         $this->travel(5)->seconds();
         Artisan::call('queue:work', ['--once' => true, '--stop-when-empty' => true]);
         $this->assertSame([], $this->smtpSent);
-        $this->assertSame(1, DB::connection('sqlite_system')->table('jobs')->count());
+        $this->assertSame(1, DB::connection($system)->table('jobs')->count());
 
         $this->travel(6)->seconds();
         Artisan::call('queue:work', ['--once' => true, '--stop-when-empty' => true]);

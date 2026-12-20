@@ -1,5 +1,10 @@
 <?php
 
+// Queue, cache and sessions use the system connection: their own SQLite file
+// (ZERO-80), or on PostgreSQL a second connection to the same database
+// (ZERO-149).
+$systemConnection = env('DB_SYSTEM_CONNECTION', env('DB_CONNECTION', 'sqlite') === 'pgsql' ? 'pgsql_system' : 'sqlite_system');
+
 return [
 
     /*
@@ -37,7 +42,7 @@ return [
 
         'database' => [
             'driver' => 'database',
-            'connection' => env('DB_QUEUE_CONNECTION', 'sqlite_system'),
+            'connection' => env('DB_QUEUE_CONNECTION', $systemConnection),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
             'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
@@ -102,8 +107,10 @@ return [
     |
     */
 
+    // job_batches and failed_jobs moved to the system connection with the
+    // queue (ZERO-80); pointing these at the mail database found no table.
     'batching' => [
-        'database' => env('DB_CONNECTION', 'sqlite'),
+        'database' => $systemConnection,
         'table' => 'job_batches',
     ],
 
@@ -122,7 +129,7 @@ return [
 
     'failed' => [
         'driver' => env('QUEUE_FAILED_DRIVER', 'database-uuids'),
-        'database' => env('DB_CONNECTION', 'sqlite'),
+        'database' => $systemConnection,
         'table' => 'failed_jobs',
     ],
 

@@ -15,6 +15,9 @@ use Tests\TestCase;
  * answers a MATCH happily with whatever it still holds. A recreation of the
  * emails table silently destroyed them once already (ZERO-98), so these
  * assert the index is live rather than merely present.
+ *
+ * On PostgreSQL the index is the generated emails.search_vector column
+ * (ZERO-149), and the same questions are asked of it.
  */
 class SearchIndexTest extends TestCase
 {
@@ -31,6 +34,11 @@ class SearchIndexTest extends TestCase
         ]);
     }
 
+    private function isPostgres(): bool
+    {
+        return DB::getDriverName() === 'pgsql';
+    }
+
     /** @return list<string> */
     private function triggers(): array
     {
@@ -40,17 +48,48 @@ class SearchIndexTest extends TestCase
         );
     }
 
+    /** The FTS5 expression for a prefix, or its tsquery twin on PostgreSQL. */
     private function hitsFor(string $expression): int
     {
+        if ($this->isPostgres()) {
+            $word = trim($expression, '"*');
+
+            return DB::table('emails')->whereRaw("search_vector @@ to_tsquery('zero_search', ?)", ["'{$word}':*"])->count();
+        }
+
         return DB::table('emails_fts')->whereRaw('emails_fts MATCH ?', [$expression])->count();
     }
 
     public function test_all_three_index_triggers_survive_the_migrations(): void
     {
+        if ($this->isPostgres()) {
+            $this->markTestSkipped('SQLite only; see the generated column test for PostgreSQL.');
+        }
+
         $this->assertEqualsCanonicalizing(
             ['emails_fts_ai', 'emails_fts_ad', 'emails_fts_au'],
             $this->triggers(),
         );
+    }
+
+    /**
+     * Generated, not trigger-maintained: there is nothing to lose, and a row
+     * bin/db-copy puts in is indexed as it lands.
+     */
+    public function test_on_postgres_the_index_is_a_generated_column_with_a_gin_index(): void
+    {
+        if (! $this->isPostgres()) {
+            $this->markTestSkipped('PostgreSQL only.');
+        }
+
+        $column = DB::selectOne("select is_generated, data_type from information_schema.columns where table_name = 'emails' and column_name = 'search_vector'");
+        $this->assertNotNull($column);
+        $this->assertSame('ALWAYS', $column->is_generated);
+        $this->assertSame('tsvector', $column->data_type);
+
+        $index = DB::selectOne("select indexdef from pg_indexes where tablename = 'emails' and indexname = 'emails_search_vector_index'");
+        $this->assertNotNull($index);
+        $this->assertStringContainsString('USING gin (search_vector)', $index->indexdef);
     }
 
     public function test_a_new_email_is_immediately_findable(): void

@@ -162,7 +162,10 @@ class ApplyRuleToExistingMail
                 // Read again inside the transaction: a second click on Apply, or a
                 // sync, may have dealt with some of these already, and a stale row
                 // would queue a second move for a uid that has already left.
-                $current = $this->candidates($rule, $accountIds, null)->whereKey($matches->pluck('id')->all())->get();
+                // SQLite's single writer serialised two of these on its own;
+                // PostgreSQL needs the rows locked so the second one waits and
+                // then reads them already changed (ZERO-149).
+                $current = $this->candidates($rule, $accountIds, null)->whereKey($matches->pluck('id')->all())->lockForUpdate()->get();
 
                 foreach ($current as $email) {
                     $wasStarred = $email->is_starred;

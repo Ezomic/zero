@@ -17,6 +17,13 @@ return new class extends Migration
 
     public function up(): void
     {
+        // On PostgreSQL the tables stay where 0001_01_01 made them: the system
+        // connection there is the same database (ZERO-149), and row locks
+        // already keep the queue out of the sync's way.
+        if (DB::getDriverName() !== 'sqlite') {
+            return;
+        }
+
         $this->ensureSystemDatabaseFileExists();
 
         $this->createTablesOn(self::SYSTEM);
@@ -34,6 +41,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (DB::getDriverName() !== 'sqlite') {
+            return;
+        }
+
         $this->createTablesOn(null);
 
         foreach (array_keys($this->blueprints()) as $table) {

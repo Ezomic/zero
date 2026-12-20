@@ -462,14 +462,17 @@ class GraphMailSyncService
             ? MailRule::outcomeFor($account, new MessageFacts($fromAddress, $fromName, array_merge($toAddresses, $ccAddresses), $subject))
             : new RuleOutcome;
 
-        $email = Email::create([
+        // See the IMAP path: two runs can race to store the same message, and
+        // the loser stops at the winner's row rather than on the index.
+        $email = Email::query()->createOrFirst([
             'mail_account_id' => $account->id,
+            'folder' => $folderName,
+            'uid' => $uid,
+        ], [
             'ulid' => $ulid,
             'message_id' => $messageId,
             'thread_id' => $threadId,
-            'folder' => $folderName,
             'remote_folder_path' => $graphFolderId,
-            'uid' => $uid,
             'subject' => $subject,
             'from_address' => $fromAddress,
             'from_name' => $fromName,
@@ -484,6 +487,10 @@ class GraphMailSyncService
             'has_attachments' => $message['hasAttachments'] ?? false,
             'sent_at' => $sentAt,
         ]);
+
+        if (! $email->wasRecentlyCreated) {
+            return;
+        }
 
         // Same reasoning as the IMAP path: a reply is what the snooze was
         // usually waiting for (ZERO-114).

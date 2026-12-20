@@ -40,7 +40,7 @@ class EmailAttachmentController extends Controller
                     $email->where('mail_account_id', $request->integer('account'));
                 }
             })
-            ->when($q !== '', fn ($query) => $query->where('filename', 'like', '%'.$q.'%'))
+            ->when($q !== '', fn ($query) => $query->whereLike('filename', '%'.$q.'%', caseSensitive: false))
             ->when(AttachmentKind::isKnown($kind), fn ($query) => $this->applyKind($query, $kind))
             ->with(['email.mailAccount'])
             ->latest('id')
@@ -71,11 +71,11 @@ class EmailAttachmentController extends Controller
     {
         $query->where(function (Builder $group) use ($kind): void {
             foreach (AttachmentKind::mimePrefixes($kind) as $prefix) {
-                $group->orWhere('mime_type', 'like', $prefix.'%');
+                $group->orWhereLike('mime_type', $prefix.'%', caseSensitive: false);
             }
 
             foreach (AttachmentKind::extensions($kind) as $extension) {
-                $group->orWhere('filename', 'like', '%.'.$extension);
+                $group->orWhereLike('filename', '%.'.$extension, caseSensitive: false);
             }
         });
     }

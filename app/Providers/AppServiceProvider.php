@@ -2,12 +2,16 @@
 
 namespace App\Providers;
 
+use App\Database\PostgresConnection;
+use Closure;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use PDO;
 use SocialiteProviders\Graph\GraphExtendSocialite;
 use SocialiteProviders\Manager\SocialiteWasCalled;
 
@@ -18,7 +22,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // See PostgresConnection: mail text PostgreSQL would refuse is cleaned
+        // on the way in rather than failing the sync (ZERO-149).
+        Connection::resolverFor('pgsql', fn (PDO|Closure $connection, string $database, string $prefix, array $config) => new PostgresConnection($connection, $database, $prefix, $config));
     }
 
     /**
