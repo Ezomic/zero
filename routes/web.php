@@ -9,6 +9,7 @@ use App\Http\Controllers\DraftController;
 use App\Http\Controllers\EmailAttachmentController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\MailAccountController;
+use App\Http\Controllers\MailFolderController;
 use App\Http\Controllers\MailRuleController;
 use App\Http\Controllers\OutgoingMessageController;
 use App\Http\Controllers\SavedSearchController;
@@ -113,6 +114,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/accounts/{account}', [MailAccountController::class, 'destroy'])->name('accounts.destroy');
     Route::post('/accounts/sync', [MailAccountController::class, 'syncAll'])->name('accounts.syncAll');
     Route::post('/accounts/{account}/sync', [MailAccountController::class, 'sync'])->name('accounts.sync');
+    Route::post('/accounts/{account}/folders', [MailFolderController::class, 'store'])->name('folders.store');
     Route::post('/accounts/{account}/reenable', [MailAccountController::class, 'reenable'])->name('accounts.reenable');
 
     Route::get('/auth/google/redirect', [GoogleOAuthController::class, 'redirect'])->name('auth.google.redirect');
