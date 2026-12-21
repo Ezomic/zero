@@ -6,6 +6,7 @@ use App\Actions\Mail\BuildScopedEmailQuery;
 use App\Actions\Mail\MoveThread;
 use App\Actions\Mail\QueueMirrorAction;
 use App\Actions\Mail\ReadInvitations;
+use App\Actions\Mail\UnarchiveMessages;
 use App\Concerns\InteractsWithCurrentUser;
 use App\Models\Email;
 use App\Models\MailAccount;
@@ -42,6 +43,7 @@ class InboxController extends Controller
         protected ReadInvitations $readInvitations,
         protected BuildScopedEmailQuery $scopedQuery,
         protected MoveThread $moveThread,
+        protected UnarchiveMessages $unarchiveMessages,
     ) {}
 
     /**
@@ -271,7 +273,7 @@ class InboxController extends Controller
     public function unarchive(Email $email): RedirectResponse
     {
         $this->authorizeOwnership($email);
-        $this->threadEmails($email)->update(['is_archived' => false]);
+        $this->unarchiveMessages->handle($this->threadEmails($email)->get());
 
         return back()->with('status', 'Conversation moved back to inbox.');
     }
@@ -424,7 +426,7 @@ class InboxController extends Controller
                     $message->update(['is_archived' => true]);
                     break;
                 case 'unarchive':
-                    $message->update(['is_archived' => false]);
+                    $this->unarchiveMessages->handle(collect([$message]));
                     break;
                 case 'delete':
                     $message->update(['is_deleted' => true]);
