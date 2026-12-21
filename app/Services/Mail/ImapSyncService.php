@@ -22,8 +22,10 @@ use App\Support\SnoozedThreads;
 use App\Support\StoredAttachmentName;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -125,6 +127,15 @@ class ImapSyncService
      *  once a folder is already this large in absolute terms, so small
      *  mailboxes with one dominant label aren't wrongly excluded. */
     protected const AGGREGATE_FOLDER_MIN_ABSOLUTE_COUNT = 500;
+
+    /**
+     * Gmail mail that sits in no folder we sync: archived without a label, or
+     * sent while the Sent folder is hidden from IMAP. It lives only in All
+     * Mail, which is skipped as a whole because it duplicates every labelled
+     * message. Gmail's own search (X-GM-RAW) names exactly these, so they are
+     * imported one by one rather than syncing All Mail wholesale.
+     */
+    protected const GMAIL_UNFILED_QUERY = 'has:nouserlabels -in:inbox -in:drafts -in:chats -in:spam -in:trash';
 
     protected const AGGREGATE_FOLDER_SHARE_THRESHOLD = 0.5;
 
@@ -229,6 +240,12 @@ class ImapSyncService
                 $folderRecord->touch();
 
                 $this->syncFolder($account, $folder, $folderRecord, $folders[$folderRecord->remote_path], $maxMessagesPerFolder, $deadline);
+            }
+
+            // Last, and only once every real folder is caught up: these are
+            // old archived messages, never more urgent than a new one.
+            if ($completed) {
+                $this->syncGmailUnfiled($account, $client, $deadline);
             }
 
             // Only a run that drained every folder within its budget counts as
@@ -868,6 +885,155 @@ class ImapSyncService
         return $result;
     }
 
+    /**
+     * Imports the Gmail mail no synced folder holds (see GMAIL_UNFILED_QUERY):
+     * sent mail lands in SENT, the rest in the archived view. Stored against
+     * All Mail's own path and UIDs, so every action on them mirrors there.
+     *
+     * There is no cursor: Gmail's search is the whole truth on every run. A
+     * message that gains a label or goes back to the inbox drops out of the
+     * search and is removed here, since that folder now syncs it; one archived
+     * in Gmail's web UI appears in the search and is imported. Only the
+     * difference is fetched, so a caught-up account costs three searches.
+     */
+    protected function syncGmailUnfiled(MailAccount $account, Client $client, CarbonInterface $deadline): void
+    {
+        $path = $this->gmailAllMailPath($client);
+
+        if ($path === null) {
+            return;
+        }
+
+        $folder = $client->getFolder($path);
+
+        if (! $folder) {
+            return;
+        }
+
+        $examined = $folder->examine();
+        $uidValidity = is_numeric($examined['uidvalidity'] ?? null) ? (int) $examined['uidvalidity'] : 0;
+        $validityKey = "gmail-all-mail-uidvalidity:{$account->id}";
+        $stored = Cache::get($validityKey);
+        $storedValidity = is_numeric($stored) ? (int) $stored : 0;
+
+        // Stored UIDs mean nothing once the folder is recreated, so drop them
+        // and let this run import everything afresh.
+        if ($storedValidity > 0 && $uidValidity > 0 && $storedValidity !== $uidValidity) {
+            Email::where('mail_account_id', $account->id)
+                ->where('remote_folder_path', $path)
+                ->update(['is_deleted' => true, 'uid' => null]);
+        }
+
+        if ($uidValidity > 0) {
+            Cache::forever($validityKey, $uidValidity);
+        }
+
+        $connection = $client->getConnection();
+        $sentUids = $this->numericUids($connection->search(['X-GM-RAW', '"'.self::GMAIL_UNFILED_QUERY.' in:sent"'])->validatedData());
+        $archivedUids = $this->numericUids($connection->search(['X-GM-RAW', '"'.self::GMAIL_UNFILED_QUERY.' -in:sent"'])->validatedData());
+
+        $wanted = [];
+        foreach ($archivedUids as $uid) {
+            $wanted[$uid] = $path;
+        }
+        foreach ($sentUids as $uid) {
+            $wanted[$uid] = 'SENT';
+        }
+
+        $rows = Email::query()
+            ->where('mail_account_id', $account->id)
+            ->where('remote_folder_path', $path)
+            ->whereNotNull('uid')
+            ->whereNotExists(function (QueryBuilder $query) use ($account): void {
+                $query->select(DB::raw('1'))
+                    ->from('pending_mirror_actions')
+                    ->where('pending_mirror_actions.mail_account_id', $account->id)
+                    ->whereColumn('pending_mirror_actions.email_id', 'emails.id');
+            })
+            ->get(['id', 'uid', 'is_deleted', 'is_read', 'is_starred']);
+
+        $known = [];
+        $stored = [];
+        $revive = [];
+
+        foreach ($rows as $row) {
+            $uid = (int) $row->uid;
+            $known[$uid] = true;
+
+            if ($row->is_deleted) {
+                // Unfiled again after a label came and went.
+                if (! isset($wanted[$uid])) {
+                    continue;
+                }
+
+                $revive[] = (int) $row->id;
+            }
+
+            $stored[] = ['id' => (int) $row->id, 'uid' => $uid, 'is_read' => (bool) $row->is_read, 'is_starred' => (bool) $row->is_starred];
+        }
+
+        $this->updateInChunks($revive, ['is_deleted' => false]);
+
+        // Rows now filed elsewhere are deleted; the rest get their flags
+        // brought in line. An empty search result is left alone, as for any
+        // folder: it is more likely a hiccup than an account emptied of mail.
+        $this->reconcileStoredRows($folder, $stored, array_keys($wanted));
+
+        $missing = collect(array_keys($wanted))
+            ->reject(fn (int $uid): bool => isset($known[$uid]))
+            ->sort()
+            ->values();
+
+        foreach ($missing->chunk(self::FULL_SYNC_CHUNK_SIZE) as $batch) {
+            $messages = $folder->query()->setFetchBody(false)->curate_messages($batch->values());
+
+            foreach ($messages as $message) {
+                if (! $message instanceof Message) {
+                    continue;
+                }
+
+                $localName = $wanted[(int) $message->getUid()] ?? null;
+
+                if ($localName === null) {
+                    continue;
+                }
+
+                $this->storeMessage($account, $folder, $localName, $message, broadcastNew: false, archived: $localName !== 'SENT');
+            }
+
+            if (now()->greaterThanOrEqualTo($deadline)) {
+                throw new SyncBudgetExceededException;
+            }
+        }
+    }
+
+    /**
+     * All Mail is found by its special-use flag, not its name, which Gmail
+     * translates. Accounts without Gmail's IMAP extension have no such folder.
+     */
+    protected function gmailAllMailPath(Client $client): ?string
+    {
+        $connection = $client->getConnection();
+
+        try {
+            $capabilities = (array) $connection->getCapabilities()->validatedData();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! in_array('X-GM-EXT-1', $capabilities, true)) {
+            return null;
+        }
+
+        foreach ((array) $connection->folders('', '*')->validatedData() as $path => $info) {
+            if (is_array($info) && in_array('\All', (array) ($info['flags'] ?? []), true)) {
+                return (string) $path;
+            }
+        }
+
+        return null;
+    }
+
     protected function looksLikeAggregateFolderName(string $lower): bool
     {
         foreach (self::EXCLUDED_FOLDER_SUBSTRINGS as $needle) {
@@ -1063,6 +1229,15 @@ class ImapSyncService
      */
     protected function reconcileRemoteState(MailAccount $account, Folder $folder, string $folderName, array $serverUids): void
     {
+        $this->reconcileStoredRows($folder, $this->reconcilableEmails($account, $folderName, $folder->full_name ?? $folder->path), $serverUids);
+    }
+
+    /**
+     * @param  list<array{id: int, uid: int, is_read: bool, is_starred: bool}>  $local
+     * @param  list<int>  $serverUids
+     */
+    protected function reconcileStoredRows(Folder $folder, array $local, array $serverUids): void
+    {
         // An empty list is ambiguous: a genuinely emptied folder looks exactly
         // like a UID fetch that came back with nothing, and acting on the
         // second would wipe the folder locally. Being a run late costs far
@@ -1070,8 +1245,6 @@ class ImapSyncService
         if ($serverUids === []) {
             return;
         }
-
-        $local = $this->reconcilableEmails($account, $folderName);
 
         if ($local === []) {
             return;
@@ -1097,11 +1270,15 @@ class ImapSyncService
      *
      * @return list<array{id: int, uid: int, is_read: bool, is_starred: bool}>
      */
-    protected function reconcilableEmails(MailAccount $account, string $folderName): array
+    protected function reconcilableEmails(MailAccount $account, string $folderName, string $remotePath): array
     {
         $rows = Email::query()
             ->where('mail_account_id', $account->id)
             ->where('folder', $folderName)
+            // Two remote folders can share a local name (a "Sent Items" label
+            // and Gmail's unfiled sent mail are both SENT), and one folder's
+            // UID list says nothing about the other's rows.
+            ->where(fn (Builder $query) => $query->where('remote_folder_path', $remotePath)->orWhereNull('remote_folder_path'))
             ->where('is_deleted', false)
             ->whereNotNull('uid')
             ->whereNotExists(function (QueryBuilder $query) use ($account): void {
@@ -1234,14 +1411,16 @@ class ImapSyncService
      * notification — false during a first-time full sync, since that would
      * flood the UI with years of old mail.
      */
-    protected function storeMessage(MailAccount $account, Folder $folder, string $folderName, Message $message, bool $broadcastNew): int
+    protected function storeMessage(MailAccount $account, Folder $folder, string $folderName, Message $message, bool $broadcastNew, bool $archived = false): int
     {
         $uid = (string) $message->getUid();
         $numericUid = (int) $uid;
+        $remotePath = $folder->full_name ?? $folder->path;
 
         $existing = Email::where('mail_account_id', $account->id)
             ->where('folder', $folderName)
             ->where('uid', $uid)
+            ->where(fn (Builder $query) => $query->where('remote_folder_path', $remotePath)->orWhereNull('remote_folder_path'))
             ->first();
 
         if ($existing) {
@@ -1315,7 +1494,7 @@ class ImapSyncService
             'references_header' => $references ? implode(' ', $references) : null,
             'list_unsubscribe' => $this->headerValue($message, 'list_unsubscribe'),
             'list_unsubscribe_post' => $this->headerValue($message, 'list_unsubscribe_post'),
-            'remote_folder_path' => $folder->full_name ?? $folder->path,
+            'remote_folder_path' => $remotePath,
             'subject' => $subject,
             'from_address' => $fromAddress,
             'from_name' => $fromName,
@@ -1325,7 +1504,7 @@ class ImapSyncService
             'body_text' => null,
             'is_read' => $isRead || $ruled->markRead,
             'is_starred' => $isStarred || $ruled->star,
-            'is_archived' => $muted || $ruled->archivedByRuleId !== null,
+            'is_archived' => $archived || $muted || $ruled->archivedByRuleId !== null,
             'archived_by_rule_id' => $ruled->archivedByRuleId,
             'has_attachments' => false,
             'sent_at' => $sentAt,
