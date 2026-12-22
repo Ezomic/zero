@@ -15,6 +15,7 @@ use App\Models\MutedThread;
 use App\Services\Mail\GraphMailSyncService;
 use App\Services\Mail\ImapSyncService;
 use App\Support\AppTimezone;
+use App\Support\MailLabel;
 use App\Support\MailScope;
 use App\Support\Payload;
 use Illuminate\Database\Eloquent\Builder;
@@ -63,7 +64,7 @@ class InboxController extends Controller
         $showStarred = $request->boolean('starred');
         $showUnread = $request->boolean('unread');
 
-        $viewData = $this->listData($selectedAccountId, $folder, $showArchived, $request->string('q')->toString() ?: null, $availableFolders, $showStarred, $showUnread);
+        $viewData = $this->listData($selectedAccountId, $folder, $showArchived, $request->string('q')->toString() ?: null, $availableFolders, $showStarred, $showUnread, MailScope::labelFrom($request));
         $viewData['openThread'] = null;
 
         if ($request->filled('open')) {
@@ -145,7 +146,7 @@ class InboxController extends Controller
      * @param  array<int, string>  $availableFolders
      * @return array<string, mixed>
      */
-    protected function listData(?int $selectedAccountId, string $folder, bool $showArchived, ?string $q, array $availableFolders, bool $showStarred = false, bool $showUnread = false): array
+    protected function listData(?int $selectedAccountId, string $folder, bool $showArchived, ?string $q, array $availableFolders, bool $showStarred = false, bool $showUnread = false, ?MailLabel $label = null): array
     {
         // The scope lives in one place now, because a saved view's unread
         // count is a second caller and a count built from its own copy of
@@ -157,6 +158,7 @@ class InboxController extends Controller
             starred: $showStarred,
             query: $q,
             unread: $showUnread,
+            label: $label,
         );
         $base = $this->scopedQuery->handle($this->currentUser(), $scope);
 
@@ -169,6 +171,7 @@ class InboxController extends Controller
             ->groupBy('thread_id');
 
         $emails = Email::query()
+            ->withReplied()
             ->whereIn('id', $latestPerThread)
             ->with('mailAccount')
             ->latest('sent_at')
@@ -197,6 +200,7 @@ class InboxController extends Controller
             'showArchived' => $showArchived,
             'showStarred' => $showStarred,
             'showUnread' => $showUnread,
+            'showLabel' => $label,
             'threadCounts' => $threadCounts,
             'folders' => $availableFolders,
             'selectedAccountId' => $selectedAccountId,
@@ -471,19 +475,22 @@ class InboxController extends Controller
             starred: $request->boolean('starred'),
             query: $request->string('q')->toString() ?: null,
             unread: $request->boolean('unread'),
+            label: MailScope::labelFrom($request),
         ))->where('id', '>', $since);
 
         $latestPerThread = (clone $base)->reorder()
             ->selectRaw('MAX(id) as id')
             ->groupBy('thread_id');
 
-        $emails = Email::whereIn('id', $latestPerThread)
+        $emails = Email::query()
+            ->withReplied()
+            ->whereIn('id', $latestPerThread)
             ->with('mailAccount')
             ->latest('sent_at')
             ->get();
 
         if ($emails->isEmpty()) {
-            return response()->json(['html' => [], 'newest_id' => $since]);
+            return response()->json(['html' => [], 'newest_id' => $since, 'labels' => $this->labelBadges($request)]);
         }
 
         $threadCounts = Email::whereIn('thread_id', $emails->pluck('thread_id'))
@@ -497,7 +504,37 @@ class InboxController extends Controller
         return response()->json([
             'html' => $html,
             'newest_id' => $emails->max('id'),
+            'labels' => $this->labelBadges($request),
         ]);
+    }
+
+    /**
+     * Badges for rows the page added while they had no label yet: Claude
+     * answers a few seconds after the mail is stored.
+     *
+     * @return array<int, string>
+     */
+    protected function labelBadges(Request $request): array
+    {
+        $ids = array_slice(array_filter(array_map('intval', explode(',', $request->string('unlabelled')->toString()))), 0, 50);
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $badges = [];
+
+        Email::query()
+            ->withReplied()
+            ->whereIn('mail_account_id', $this->currentUser()->mailAccounts()->select('id'))
+            ->whereKey($ids)
+            ->whereNotNull('label')
+            ->get()
+            ->each(function (Email $email) use (&$badges): void {
+                $badges[$email->id] = trim(view('inbox._label', ['email' => $email])->render());
+            });
+
+        return $badges;
     }
 
     /**

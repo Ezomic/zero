@@ -44,6 +44,7 @@
                                 &middot;
                                 @if ($saved->starred) starred
                                 @elseif ($saved->archived) archived
+                                @elseif ($saved->label) {{ $saved->label->title() }}
                                 @else {{ \App\Models\MailFolder::displayName($saved->folder ?: 'INBOX') }}
                                 @endif
                                 &middot; {{ $counts[$saved->id] ?? 0 }} unread

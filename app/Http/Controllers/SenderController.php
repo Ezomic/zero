@@ -53,7 +53,7 @@ class SenderController extends Controller
             'firstSeen' => $firstSeen,
             'lastSeen' => $lastSeen,
             'unread' => (clone $this->mailFrom($address))->where('is_read', false)->count(),
-            'emails' => $this->mailFrom($address)->with('mailAccount')->latest('sent_at')->paginate(25)->withQueryString(),
+            'emails' => $this->mailFrom($address)->withReplied()->with('mailAccount')->latest('sent_at')->paginate(25)->withQueryString(),
             'confirmAbove' => self::CONFIRM_ABOVE,
         ]);
     }

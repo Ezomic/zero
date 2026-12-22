@@ -28,6 +28,19 @@
                 </div>
             @endif
             <div class="chip" style="color:var(--text-faint);">via {{ $email->mailAccount->email_address }}</div>
+            @if ($email->label || ($email->mailAccount->smart_labels && $email->canBeLabelled()))
+                @php $rpLabel = $email->visibleLabel(); @endphp
+                <form method="POST" action="{{ route('inbox.label', $email) }}">
+                    @csrf
+                    <select name="label" class="label-select label-{{ $rpLabel?->value ?? 'none' }}" onchange="this.form.submit()"
+                            aria-label="Label" title="{{ $email->label_source === 'user' ? 'Label set by you' : 'Label set by Claude. Pick another if it is wrong.' }}">
+                        <option value="">No label</option>
+                        @foreach (\App\Support\MailLabel::cases() as $option)
+                            <option value="{{ $option->value }}" @selected($rpLabel === $option)>{{ $option->title() }}</option>
+                        @endforeach
+                    </select>
+                </form>
+            @endif
         </div>
         @php
             $rpTo = $email->recipientList();

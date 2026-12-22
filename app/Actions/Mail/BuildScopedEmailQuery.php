@@ -35,6 +35,12 @@ class BuildScopedEmailQuery
             // Starred cuts across folders the way archived does, so it does
             // not narrow to one (ZERO-113).
             $base->where('is_starred', true);
+        } elseif ($scope->label) {
+            // Across folders too: rules file most mail out of the inbox, and
+            // a question filed under Work still needs its reply.
+            $base->labelled($scope->label)
+                ->where('is_archived', false)
+                ->whereNotIn('folder', MailScope::NOT_UNREAD_FOLDERS);
         } elseif ($scope->unread) {
             // Every folder a rule can file into counts, but not the user's own
             // mail or spam (see MailScope::countsTowardUnread()).

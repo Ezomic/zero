@@ -11,10 +11,16 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
+/**
+ * @property ?MailLabel $label
+ * @property ?MailLabel $ai_label
+ * @property ?string $label_source
+ */
 class Email extends Model
 {
     use HasFactory;
@@ -104,6 +110,70 @@ class Email extends Model
     protected function snoozed(Builder $query): void
     {
         $query->whereNotNull('snoozed_until')->where('snoozed_until', '>', now());
+    }
+
+    /**
+     * Whether the owner has written in the conversation since this message
+     * arrived. For a label they set themselves, since they set it: marking an
+     * answered message "needs reply" means it needs another one.
+     */
+    protected static function repliedSince(): QueryBuilder
+    {
+        return DB::table('emails as replies')
+            ->selectRaw('1')
+            ->whereColumn('replies.mail_account_id', 'emails.mail_account_id')
+            ->whereColumn('replies.thread_id', 'emails.thread_id')
+            ->whereColumn('replies.sent_at', '>', 'emails.sent_at')
+            ->where('replies.folder', '!=', 'DRAFTS')
+            ->where(function (QueryBuilder $own): void {
+                $own->where('replies.folder', 'SENT')
+                    ->orWhereRaw('lower(replies.from_address) = (select lower(email_address) from mail_accounts where mail_accounts.id = emails.mail_account_id)');
+            })
+            ->where(function (QueryBuilder $source): void {
+                $source->where('emails.label_source', MailLabel::SOURCE_AI)
+                    ->orWhereColumn('replies.sent_at', '>', 'emails.labelled_at');
+            });
+    }
+
+    /**
+     * Messages carrying a label. "Needs reply" ends when the reply is sent,
+     * without anyone taking the label off.
+     *
+     * @param  Builder<Email>  $query
+     */
+    #[Scope]
+    protected function labelled(Builder $query, MailLabel $label): void
+    {
+        $query->where('label', $label->value);
+
+        if ($label === MailLabel::NeedsReply) {
+            $query->whereNotExists(self::repliedSince());
+        }
+    }
+
+    /**
+     * Loads what visibleLabel() needs for a list, instead of a query per row.
+     *
+     * @param  Builder<Email>  $query
+     */
+    #[Scope]
+    protected function withReplied(Builder $query): void
+    {
+        $query->select('emails.*')->selectSub(self::repliedSince()->limit(1), 'replied');
+    }
+
+    /** The label to show: none on a "needs reply" that has had its reply. */
+    public function visibleLabel(): ?MailLabel
+    {
+        if ($this->label !== MailLabel::NeedsReply) {
+            return $this->label;
+        }
+
+        $replied = array_key_exists('replied', $this->attributes)
+            ? $this->attributes['replied'] !== null
+            : ! self::query()->whereKey($this->id)->labelled(MailLabel::NeedsReply)->exists();
+
+        return $replied ? null : $this->label;
     }
 
     /** @return BelongsTo<MailAccount, $this> */
