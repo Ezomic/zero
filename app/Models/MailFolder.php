@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 /**
  * @property int $mail_account_id
  * @property string $local_name
+ * @property ?string $delta_link
  */
 class MailFolder extends Model
 {
@@ -30,6 +31,17 @@ class MailFolder extends Model
     public function mailAccount(): BelongsTo
     {
         return $this->belongsTo(MailAccount::class);
+    }
+
+    /**
+     * Whether older mail is still coming in, so what is stored is only part
+     * of the folder. Known for Outlook, whose sync keeps a link to the next
+     * page until it has them all.
+     */
+    public function isImporting(MailAccount $account): bool
+    {
+        return $account->provider === MailAccount::PROVIDER_OUTLOOK
+            && ! str_contains((string) $this->delta_link, 'deltatoken=');
     }
 
     /**

@@ -18,6 +18,8 @@ use App\Services\Mail\ImapSyncService;
 use App\Support\AppTimezone;
 use App\Support\Payload;
 use App\Support\SearchableBody;
+use Carbon\CarbonImmutable;
+use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -37,6 +39,8 @@ class AssistantTools
     public const CHANGES = ['create_folder', 'move_mail', 'create_rule', 'apply_rule'];
 
     protected const SEARCH_LIMIT = 50;
+
+    protected const SENDER_LIMIT = 100;
 
     protected const MOVE_LIMIT = 200;
 
@@ -77,6 +81,9 @@ class AssistantTools
     protected function tools(): array
     {
         $accountId = ['type' => 'integer', 'description' => 'An account id from list_accounts.'];
+        $after = ['type' => 'string', 'description' => 'Only mail from this moment on: an ISO date (2026-01-31, that day included) or date and time.'];
+        $before = ['type' => 'string', 'description' => 'Only mail from before this moment: an ISO date (2026-02-01, that day not included) or date and time.'];
+        $offset = ['type' => 'integer', 'description' => 'How many results to skip: next_offset from the previous page. 0 when left out.'];
 
         return [
             [
@@ -86,12 +93,12 @@ class AssistantTools
             ],
             [
                 'name' => 'list_folders',
-                'description' => 'Lists the folders of one account, or of every account, with how many messages each holds and how many are unread. Folder names are exact and case-sensitive; use them as listed.',
+                'description' => 'Lists the folders of one account, or of every account, with how many messages each holds and how many are unread. Folder names are exact and case-sensitive; use them as listed. importing: true means older mail is still coming in, so the counts and any search or rule cover only part of that folder for now; say so to the user.',
                 'inputSchema' => ['type' => 'object', 'properties' => ['account_id' => $accountId]],
             ],
             [
                 'name' => 'search_mail',
-                'description' => 'Finds messages. Every filter is optional and they combine. Returns the total number of matches and the newest ones (one row per message, with its email_id). query is full text over subject, sender and body: every word must appear. from matches the sender address or name, subject_contains a piece of the subject, both case-insensitively. Without folder it searches every folder except Trash; archived mail is included unless include_archived is false.',
+                'description' => 'Finds messages. Every filter is optional and they combine. Returns the total number of matches and one page of them, newest first unless sort is oldest (one row per message, with its email_id). When has_more is true, call again with offset set to next_offset and the same filters; start again at 0 after moving mail, because the results shift. after and before narrow by date and combine with everything else. To learn what a large folder holds, don\'t page through all of it: use count_by_sender. query is full text over subject, sender and body: every word must appear. from matches the sender address or name, subject_contains a piece of the subject, both case-insensitively. Without folder it searches every folder except Trash; archived mail is included unless include_archived is false.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'query' => ['type' => 'string'],
                     'from' => ['type' => 'string'],
@@ -100,7 +107,26 @@ class AssistantTools
                     'folder' => ['type' => 'string', 'description' => 'An exact folder name from list_folders.'],
                     'unread_only' => ['type' => 'boolean'],
                     'include_archived' => ['type' => 'boolean'],
+                    'after' => $after,
+                    'before' => $before,
+                    'sort' => ['type' => 'string', 'enum' => ['newest', 'oldest'], 'description' => 'newest when left out.'],
                     'limit' => ['type' => 'integer', 'description' => 'At most 50; 20 when left out.'],
+                    'offset' => $offset,
+                ]],
+            ],
+            [
+                'name' => 'count_by_sender',
+                'description' => 'Counts messages per sender, largest first, over every message that matches and not only the newest. Use it whenever the question is who sends the mail in a folder, or to sort a large folder: call count_by_sender first, then create rules for the biggest senders. group_by domain adds up all addresses at one domain, which shows whether a rule on the domain would cover them; check who else is on a domain before making a rule for it, since many people share the big mail providers. Returns how many messages and senders there are in total, and one page of senders; when has_more is true, call again with offset set to next_offset. Without folder it covers every folder except Trash; archived mail is included unless include_archived is false. Rules only act on the inbox and skip archived mail, so for planning rules use folder INBOX and include_archived false.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'group_by' => ['type' => 'string', 'enum' => ['address', 'domain'], 'description' => 'address when left out.'],
+                    'account_id' => $accountId,
+                    'folder' => ['type' => 'string', 'description' => 'An exact folder name from list_folders.'],
+                    'unread_only' => ['type' => 'boolean'],
+                    'include_archived' => ['type' => 'boolean'],
+                    'after' => $after,
+                    'before' => $before,
+                    'limit' => ['type' => 'integer', 'description' => 'At most 100; 50 when left out.'],
+                    'offset' => $offset,
                 ]],
             ],
             [
@@ -131,7 +157,7 @@ class AssistantTools
             ],
             [
                 'name' => 'create_rule',
-                'description' => 'Adds a rule that acts on mail as it arrives. field: from, to, subject or label (what smart labels say a message is: needs_reply, fyi, receipt or newsletter; operator must be is, and it only acts on accounts with smart labels switched on). operator: contains, is (exact address or subject) or domain (sender or recipient domain; not for subject). action: file (into folder, which then needs account_id), archive, star or mark_read. apply_to_existing_mail also runs it over the mail already there. Needs the user\'s approval.',
+                'description' => 'Adds a rule that acts on mail as it arrives. field: from, to, subject or label (what smart labels say a message is: needs_reply, fyi, receipt or newsletter; operator must be is, and it only acts on accounts with smart labels switched on). operator: contains, is (exact address or subject) or domain (sender or recipient domain; not for subject). action: file (into folder, which then needs account_id), archive, star or mark_read. apply_to_existing_mail also runs it over the mail already there; if the result says the inbox is still importing, it covered only part of the mail, and apply_rule has to run again later. Needs the user\'s approval.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'field' => ['type' => 'string', 'enum' => MailRule::FIELDS],
                     'operator' => ['type' => 'string', 'enum' => MailRule::OPERATORS],
@@ -165,6 +191,7 @@ class AssistantTools
                 'list_accounts' => $this->listAccounts($user),
                 'list_folders' => $this->listFolders($user, $input),
                 'search_mail' => $this->searchMail($user, $input),
+                'count_by_sender' => $this->countBySender($user, $input),
                 'read_thread' => $this->readThread($user, $input),
                 'list_rules' => $this->listRules($user),
                 'create_folder' => $this->doCreateFolder($user, $input),
@@ -234,16 +261,18 @@ class AssistantTools
                         'name' => $folder->local_name,
                         'messages' => Payload::int($counts->get($folder->local_name), 'total'),
                         'unread' => Payload::int($counts->get($folder->local_name), 'unread'),
-                    ])->values()->all(),
+                    ] + ($folder->isImporting($account) ? ['importing' => true] : []))->values()->all(),
             ];
         })->all());
     }
 
     /**
+     * The messages search_mail and count_by_sender look at.
+     *
      * @param  array<mixed>  $input
-     * @return array<string, mixed>
+     * @return Builder<Email>
      */
-    protected function searchMail(User $user, array $input): array
+    protected function matchingMail(User $user, array $input): Builder
     {
         $query = Email::query()
             ->whereIn('mail_account_id', $user->mailAccounts()->select('id'))
@@ -277,10 +306,30 @@ class AssistantTools
             $this->scopedQuery->applySearch($query, $words);
         }
 
+        if (($after = $this->moment($input, 'after')) !== null) {
+            $query->where('sent_at', '>=', $after);
+        }
+
+        if (($before = $this->moment($input, 'before')) !== null) {
+            $query->where('sent_at', '<', $before);
+        }
+
+        return $query;
+    }
+
+    /**
+     * @param  array<mixed>  $input
+     * @return array<string, mixed>
+     */
+    protected function searchMail(User $user, array $input): array
+    {
+        $query = $this->matchingMail($user, $input);
         $limit = max(1, min(self::SEARCH_LIMIT, Payload::int($input, 'limit') ?: 20));
+        $offset = max(0, Payload::int($input, 'offset'));
+        $direction = $this->choice($input, 'sort', ['newest', 'oldest']) === 'oldest' ? 'asc' : 'desc';
         $total = (clone $query)->count();
 
-        $results = $query->with('mailAccount')->orderByDesc('sent_at')->orderByDesc('id')->limit($limit)->get()
+        $results = $query->with('mailAccount')->orderBy('sent_at', $direction)->orderBy('id', $direction)->offset($offset)->limit($limit)->get()
             ->map(fn (Email $email): array => [
                 'email_id' => $email->id,
                 'account' => $email->mailAccount?->email_address,
@@ -292,7 +341,67 @@ class AssistantTools
                 'unread' => ! $email->is_read,
             ])->values()->all();
 
-        return ['total' => $total, 'shown' => count($results), 'results' => $results];
+        return ['total' => $total, 'shown' => count($results)] + $this->page($offset, count($results), $total) + ['results' => $results];
+    }
+
+    /**
+     * Counted in the database: a folder can hold tens of thousands of
+     * messages, and only one page of senders is wanted.
+     *
+     * @param  array<mixed>  $input
+     * @return array<string, mixed>
+     */
+    protected function countBySender(User $user, array $input): array
+    {
+        $matching = $this->matchingMail($user, $input);
+        $isPostgres = $matching->getModel()->getConnection()->getDriverName() === 'pgsql';
+        $query = $matching->toBase();
+        $byDomain = $this->choice($input, 'group_by', ['address', 'domain']) === 'domain';
+        $limit = max(1, min(self::SENDER_LIMIT, Payload::int($input, 'limit') ?: 50));
+        $offset = max(0, Payload::int($input, 'offset'));
+
+        $address = "LOWER(COALESCE(from_address, ''))";
+        $domain = $isPostgres
+            ? "SUBSTRING({$address} FROM '[^@]*$')"
+            : "SUBSTR({$address}, INSTR({$address}, '@') + 1)";
+        $group = $byDomain ? $domain : $address;
+
+        $totals = (clone $query)->selectRaw("COUNT(*) as messages, COUNT(DISTINCT {$group}) as senders")->first();
+        $senders = Payload::int((array) $totals, 'senders');
+
+        $rows = $query
+            ->selectRaw("{$group} as sender, COUNT(*) as messages, SUM(CASE WHEN is_read THEN 0 ELSE 1 END) as unread")
+            ->selectRaw($byDomain ? "COUNT(DISTINCT {$address}) as addresses" : 'MAX(from_name) as name')
+            ->groupByRaw($group)
+            ->orderByDesc('messages')
+            ->orderBy('sender')
+            ->offset($offset)
+            ->limit($limit)
+            ->get()
+            ->map(function (object $row) use ($byDomain): array {
+                $row = (array) $row;
+                $sender = Payload::str($row, 'sender');
+                $counts = ['messages' => Payload::int($row, 'messages'), 'unread' => Payload::int($row, 'unread')];
+
+                return $byDomain
+                    ? ['domain' => $sender, 'addresses' => Payload::int($row, 'addresses')] + $counts
+                    : ['address' => $sender, 'domain' => Str::afterLast($sender, '@'), 'name' => Payload::nullableStr($row, 'name')] + $counts;
+            })->values()->all();
+
+        return [
+            'total_messages' => Payload::int((array) $totals, 'messages'),
+            $byDomain ? 'total_domains' : 'total_senders' => $senders,
+            'shown' => count($rows),
+        ] + $this->page($offset, count($rows), $senders) + ['results' => $rows];
+    }
+
+    /** @return array{has_more: bool, next_offset?: int} */
+    protected function page(int $offset, int $shown, int $total): array
+    {
+        // An offset past the end shows nothing, and there is nothing after it.
+        return $shown > 0 && $offset + $shown < $total
+            ? ['has_more' => true, 'next_offset' => $offset + $shown]
+            : ['has_more' => false];
     }
 
     /**
@@ -419,7 +528,25 @@ class AssistantTools
             }
         }
 
-        return ['checked' => $scanned, 'matched' => $matched, 'all_done' => $before === null];
+        $result = ['checked' => $scanned, 'matched' => $matched, 'all_done' => $before === null];
+
+        // Rules skip old mail as an import brings it in, so whatever was not
+        // here yet stays where it is unless this runs again.
+        return $this->inboxIsImporting($rule)
+            ? $result + ['note' => 'The inbox is still importing older mail, so this covered only what is here now. Run apply_rule again once list_folders no longer says importing.']
+            : $result;
+    }
+
+    protected function inboxIsImporting(MailRule $rule): bool
+    {
+        return MailAccount::query()
+            ->where('user_id', $rule->user_id)
+            ->when($rule->mail_account_id !== null, fn (Builder $query) => $query->whereKey($rule->mail_account_id))
+            ->get()
+            ->contains(fn (MailAccount $account): bool => MailFolder::where('mail_account_id', $account->id)
+                ->where('local_name', 'INBOX')
+                ->get()
+                ->contains(fn (MailFolder $folder): bool => $folder->isImporting($account)));
     }
 
     /** @param  array<mixed>  $input */
@@ -564,6 +691,46 @@ class AssistantTools
     {
         // Stored as "Name <address>" strings by both sync services.
         return array_values(array_filter(Payload::arr($list), 'is_string'));
+    }
+
+    /**
+     * A date as the user would mean it: in their own time zone, unless it
+     * names another. Refused rather than ignored when it is not a date, since
+     * a filter that quietly does nothing gives a wrong answer.
+     *
+     * @param  array<mixed>  $input
+     */
+    protected function moment(array $input, string $key): ?CarbonImmutable
+    {
+        $value = $this->str($input, $key);
+
+        if ($value === '') {
+            return null;
+        }
+
+        $valid = preg_match('/^(\d{4})-(\d{2})-(\d{2})([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/', $value, $m) === 1
+            && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+
+        try {
+            return $valid ? CarbonImmutable::parse($value, AppTimezone::display())->utc() : throw new ToolFailed("{$key} must be an ISO date like 2026-01-31.");
+        } catch (InvalidFormatException) {
+            throw new ToolFailed("{$key} must be an ISO date like 2026-01-31.");
+        }
+    }
+
+    /**
+     * @param  array<mixed>  $input
+     * @param  list<string>  $options
+     */
+    protected function choice(array $input, string $key, array $options): string
+    {
+        $value = $this->str($input, $key);
+
+        if ($value !== '' && ! in_array($value, $options, true)) {
+            throw new ToolFailed("{$key} must be one of: ".implode(', ', $options).'.');
+        }
+
+        return $value !== '' ? $value : $options[0];
     }
 
     /** @param  array<mixed>  $input */
