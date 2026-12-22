@@ -71,6 +71,8 @@ return [
         'key' => env('ANTHROPIC_API_KEY'),
         'model' => env('ANTHROPIC_MODEL') ?: 'claude-opus-5-5',
         'effort' => env('ANTHROPIC_EFFORT') ?: 'medium',
+        // Smart labels read every new message, so they use a small model.
+        'label_model' => env('ANTHROPIC_LABEL_MODEL') ?: 'claude-haiku-5-5',
     ],
 
 ];

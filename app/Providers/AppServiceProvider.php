@@ -5,6 +5,8 @@ namespace App\Providers;
 use App\Database\PostgresConnection;
 use App\Services\Assistant\AssistantModel;
 use App\Services\Assistant\ClaudeAssistantModel;
+use App\Services\Labels\ClaudeLabelModel;
+use App\Services\Labels\LabelModel;
 use Closure;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
@@ -29,6 +31,7 @@ class AppServiceProvider extends ServiceProvider
         Connection::resolverFor('pgsql', fn (PDO|Closure $connection, string $database, string $prefix, array $config) => new PostgresConnection($connection, $database, $prefix, $config));
 
         $this->app->bind(AssistantModel::class, ClaudeAssistantModel::class);
+        $this->app->bind(LabelModel::class, ClaudeLabelModel::class);
     }
 
     /**

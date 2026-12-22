@@ -5,6 +5,7 @@ namespace App\Services\Mail;
 use App\Actions\Mail\ApplyRuleOutcome;
 use App\Events\NewEmailArrived;
 use App\Exceptions\SyncBudgetExceededException;
+use App\Jobs\LabelEmail;
 use App\Models\Contact;
 use App\Models\Email;
 use App\Models\EmailAttachment;
@@ -1549,6 +1550,11 @@ class ImapSyncService
             if ($this->macOsNotificationsEnabled()) {
                 $this->notifyMacOs($fromName ?? $fromAddress ?? 'New message', $subject);
             }
+        }
+
+        // Only mail that has just arrived: a first sync would send years of it.
+        if ($broadcastNew && $account->smart_labels) {
+            LabelEmail::dispatch($email);
         }
 
         $this->recordContacts($account, $fromAddress, $fromName, $toAddresses, $ccAddresses);

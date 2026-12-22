@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\MailLabel;
+use App\Support\MailScope;
 use App\Support\UnsubscribeOptions;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -55,6 +57,10 @@ class Email extends Model
         'is_deleted',
         'has_attachments',
         'sent_at',
+        'label',
+        'label_source',
+        'ai_label',
+        'labelled_at',
     ];
 
     protected $casts = [
@@ -67,6 +73,9 @@ class Email extends Model
         'has_attachments' => 'boolean',
         'sent_at' => 'datetime',
         'snoozed_until' => 'datetime',
+        'label' => MailLabel::class,
+        'ai_label' => MailLabel::class,
+        'labelled_at' => 'datetime',
     ];
 
     /**
@@ -181,6 +190,14 @@ class Email extends Model
 
         return $ownAddress !== null
             && strcasecmp((string) $this->from_address, $ownAddress) === 0;
+    }
+
+    /** Mail that came in from someone else, and is not in Trash or spam. */
+    public function canBeLabelled(): bool
+    {
+        return ! $this->is_deleted
+            && MailScope::countsTowardUnread((string) $this->folder)
+            && ! $this->isFromOwner();
     }
 
     /**

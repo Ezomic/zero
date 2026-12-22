@@ -4,6 +4,7 @@ namespace Tests\Feature\Inbox;
 
 use App\Events\NewEmailArrived;
 use App\Jobs\DrainMirrorActionsJob;
+use App\Jobs\LabelEmail;
 use App\Models\Email;
 use App\Models\MailAccount;
 use App\Models\MailFolder;
@@ -135,6 +136,16 @@ class MailRuleTest extends TestCase
     private function synced(string $uid = 'new-1'): Email
     {
         return Email::where('message_id', "<{$uid}@example.com>")->sole();
+    }
+
+    public function test_new_outlook_mail_is_queued_for_a_label_with_the_switch_on(): void
+    {
+        $this->syncFrom('someone@example.com', 'first');
+        Queue::assertNotPushed(LabelEmail::class);
+
+        $this->account->update(['smart_labels' => true]);
+        $this->syncFrom('someone@example.com', 'second');
+        Queue::assertPushed(LabelEmail::class, 1);
     }
 
     public function test_an_address_rule_archives_new_mail_on_arrival(): void

@@ -16,6 +16,16 @@
                     <label for="is_active">Active (included in sync and unified inbox)</label>
                 </div>
 
+                <div class="checkline" style="margin-bottom:4px;">
+                    <input type="checkbox" id="smart_labels" name="smart_labels" value="1" @checked(old('smart_labels', $account->smart_labels))>
+                    <label for="smart_labels">Smart labels</label>
+                </div>
+                <p style="font-size:12px; color:var(--text-dim); margin:0 0 14px;">
+                    Claude marks new mail as Needs reply, FYI, Receipt or Newsletter. To do that, the sender, recipients,
+                    subject and start of each new message are sent to Anthropic. See the
+                    <a href="{{ route('privacy') }}">privacy policy</a>.
+                </p>
+
                 <div class="field">
                     <label>Display name</label>
                     <input type="text" name="display_name" value="{{ old('display_name', $account->display_name) }}">

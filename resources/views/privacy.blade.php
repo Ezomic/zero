@@ -1,4 +1,4 @@
-<x-legal-layout title="Privacy policy" updated="20 December 2026">
+<x-legal-layout title="Privacy policy" updated="22 December 2026">
     <p>Zero is a mail client run by Thijssen Software (thijssensoftware.nl). It brings mail accounts such as Gmail, Outlook and other IMAP mailboxes together in one inbox. This policy explains what Zero does with your data. Questions: <a href="mailto:info@thijssensoftware.nl">info@thijssensoftware.nl</a>.</p>
 
     <h2>What Zero accesses</h2>
@@ -16,9 +16,12 @@
     <h2>The Claude assistant</h2>
     <p>Zero has an optional assistant powered by Claude, made by Anthropic. It only runs when you send it a message. Then the conversation, and the mail it searches or reads to answer you, is sent to Anthropic's API to produce the answer. Anthropic does not use this data to train its models. The assistant cannot change your mail without your approval, and it cannot delete or send mail.</p>
 
+    <h2>Smart labels</h2>
+    <p>Smart labels are off until you switch them on for an account. While they are on, Zero sends each new message that arrives in that account to Anthropic's API, without you asking each time: its sender, recipients, subject and the first part of its text. Claude answers with a label, such as "Needs reply" or "Newsletter", which Zero stores with the message. If you ask Zero to label existing mail, those messages are sent the same way. Mail you sent, spam, trash and muted conversations are left out. Anthropic does not use this data to train its models. You can switch smart labels off at any time in the account's settings.</p>
+
     <h2>Data from Google</h2>
     <p>Zero's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-    <p>In particular, Gmail data is used only to provide the features above, which you can see and use. It is not used for advertising, it is not used to train AI models, and it is not transferred to others except as needed to provide those features (such as the assistant, when you use it), to comply with the law, or with your permission. No person reads your mail unless you ask for help with a specific message, it is needed for security or abuse investigations, or the law requires it.</p>
+    <p>In particular, Gmail data is used only to provide the features above, which you can see and use. It is not used for advertising, it is not used to train AI models, and it is not transferred to others except as needed to provide those features (such as the assistant, when you use it, and smart labels, when you switch them on), to comply with the law, or with your permission. No person reads your mail unless you ask for help with a specific message, it is needed for security or abuse investigations, or the law requires it.</p>
 
     <h2>Where it is stored</h2>
     <p>Your data is stored in Zero's database on a server run by Thijssen Software. Sign-in tokens and passwords are encrypted. Zero connects only over encrypted connections. Backups are made to recover from failures.</p>
