@@ -29,6 +29,8 @@ class LabelEmail implements ShouldQueue
 
     public const QUEUE = 'labels';
 
+    public const BACKLOG_QUEUE = 'labels-backlog';
+
     /** After this many tries a message is labelled on its headers alone. */
     protected const BODY_ATTEMPTS = 4;
 
@@ -47,11 +49,12 @@ class LabelEmail implements ShouldQueue
         $this->onQueue(self::QUEUE);
     }
 
-    public function withoutRules(): self
+    /** Behind any new mail, and without the rules. */
+    public function forExistingMail(): self
     {
         $this->applyRules = false;
 
-        return $this;
+        return $this->onQueue(self::BACKLOG_QUEUE);
     }
 
     /** @return array<int, int> */

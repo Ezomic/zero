@@ -68,7 +68,7 @@ class LabelRulesTest extends TestCase
         $this->app->instance(LabelModel::class, $model);
 
         $job = new LabelEmail($email->fresh());
-        $this->app->call([$rules ? $job : $job->withoutRules(), 'handle']);
+        $this->app->call([$rules ? $job : $job->forExistingMail(), 'handle']);
 
         return $email->fresh();
     }
