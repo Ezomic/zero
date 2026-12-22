@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Zero &mdash; one inbox for every account</title>
     @include('partials.pwa-head')
+    @include('partials.forget-saved-mail')
     <script>
         (function () {
             const stored = localStorage.getItem('theme');
