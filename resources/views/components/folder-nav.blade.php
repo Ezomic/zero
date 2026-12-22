@@ -2,6 +2,7 @@
     use App\Models\Email;
     use App\Models\MailFolder;
     use App\Services\Mail\SavedSearchCounts;
+    use App\Support\MailLabel;
     use App\Support\MailScope;
 
     $navUser = auth()->user();
@@ -17,7 +18,8 @@
 
     $onList = request()->routeIs('inbox.index');
     $selectedFolder = request()->get('folder', 'INBOX');
-    $isPlainFolder = $onList && ! request()->boolean('archived') && ! request()->boolean('starred') && ! request()->boolean('unread');
+    $activeLabel = $onList ? MailScope::labelFrom(request()) : null;
+    $isPlainFolder = $onList && ! request()->boolean('archived') && ! request()->boolean('starred') && ! request()->boolean('unread') && $activeLabel === null;
 
     $isInbox = (request()->routeIs('inbox.show') || $isPlainFolder) && $selectedFolder === 'INBOX';
     $isUnread = $onList && request()->boolean('unread');
@@ -60,6 +62,14 @@
         ->snoozed()
         ->distinct()
         ->count('thread_id');
+
+    $showLabels = $activeLabel !== null || $navAccounts->contains(fn ($account) => $account->smart_labels);
+    $needsReplyCount = $showLabels
+        ? app(\App\Actions\Mail\BuildScopedEmailQuery::class)
+            ->handle($navUser, new MailScope(accountId: $selectedAccount?->id, label: MailLabel::NeedsReply))
+            ->distinct()
+            ->count('thread_id')
+        : 0;
 
     // Unlike the counts above, one of these is a full FTS query rather than an
     // indexed column filter, so they come back as one cached map instead of a
@@ -108,6 +118,18 @@
             @if ($snoozedCount > 0)<span class="count">{{ $count($snoozedCount) }}</span>@endif
         </a>
     </div>
+
+    @if ($showLabels)
+        <div class="nav-label">Labels</div>
+        <div class="nav-section">
+            @foreach (MailLabel::cases() as $label)
+                <a href="{{ route('inbox.index', $withAccount(['label' => $label->value])) }}" class="nav-item {{ $activeLabel === $label && ! $activeSavedId ? 'active' : '' }}">
+                    <span class="label-dot label-{{ $label->value }}"></span>{{ $label->title() }}
+                    @if ($label === MailLabel::NeedsReply && $needsReplyCount > 0)<span class="count">{{ $count($needsReplyCount) }}</span>@endif
+                </a>
+            @endforeach
+        </div>
+    @endif
 
     @if ($savedSearches->isNotEmpty())
         <div class="nav-label saved-label">

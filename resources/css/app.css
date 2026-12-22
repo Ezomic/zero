@@ -326,6 +326,14 @@ svg{ display:block; flex-shrink:0; }
 .trow.unread .trow-subject{ color:var(--text); font-weight:700; }
 .trow-snippet{ font-size:12.5px; color:var(--text-faint); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .trow-badge{ font-size:10.5px; background:var(--bg-3); color:var(--text-faint); padding:0 6px; border-radius:20px; font-weight:800; margin-left:6px; }
+.trow-label, .label-select{ --label:var(--text-dim); --label-soft:var(--bg-3); color:var(--label); background:var(--label-soft); font-weight:700; border-radius:20px; }
+.trow-label{ font-size:10.5px; padding:1px 7px; margin-right:5px; }
+.label-select{ font-size:12px; padding:4px 9px; border:1px solid var(--border); height:100%; cursor:pointer; }
+.label-select option{ background:var(--bg-1); color:var(--text); }
+.label-needs_reply{ --label:var(--accent-text); --label-soft:var(--accent-soft); }
+.label-receipt{ --label:var(--success); --label-soft:var(--success-soft); }
+.label-newsletter{ --label:var(--warning); --label-soft:var(--warning-soft); }
+.label-dot{ width:8px; height:8px; margin:0 5px; border-radius:50%; background:var(--label, var(--text-faint)); flex-shrink:0; }
 .trow-account{ font-size:11.5px; color:var(--text-faint); margin-top:3px; display:flex; align-items:center; gap:5px; }
 
 /* focused row (keyboard nav) */

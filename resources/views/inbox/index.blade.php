@@ -10,6 +10,7 @@
                 <input type="text" name="q" value="{{ request('q') }}" placeholder="Search all mail&hellip;">
                 @if ($selectedAccountId)<input type="hidden" name="account" value="{{ $selectedAccountId }}">@endif
                 @if ($showArchived)<input type="hidden" name="archived" value="1">@endif
+                @if ($showLabel)<input type="hidden" name="label" value="{{ $showLabel->value }}">@endif
             </form>
             {{-- Only offered once there is a query to save, since the scope on
                  its own is already a folder in the rail (ZERO-120). --}}
@@ -19,9 +20,10 @@
                     @csrf
                     <input type="hidden" name="query" value="{{ request('q') }}">
                     @if ($selectedAccountId)<input type="hidden" name="account" value="{{ $selectedAccountId }}">@endif
-                    @if (! $showArchived && ! $showStarred)<input type="hidden" name="folder" value="{{ $folder }}">@endif
+                    @if (! $showArchived && ! $showStarred && ! $showLabel)<input type="hidden" name="folder" value="{{ $folder }}">@endif
                     @if ($showArchived)<input type="hidden" name="archived" value="1">@endif
                     @if ($showStarred)<input type="hidden" name="starred" value="1">@endif
+                    @if ($showLabel)<input type="hidden" name="label" value="{{ $showLabel->value }}">@endif
                     <input type="text" name="name" x-ref="name" x-show="naming" x-cloak maxlength="60"
                            placeholder="Name this search&hellip;" aria-label="Name for this saved search"
                            value="{{ Str::limit(request('q'), 55, '') }}">
@@ -39,7 +41,7 @@
                         $isSelected = $selectedAccountId === $acc->id;
                         $unread = $accountUnread[$acc->id] ?? 0;
                     @endphp
-                    <a href="{{ route('inbox.index', array_filter(['account' => $isSelected ? null : $acc->id, 'archived' => $showArchived ? 1 : null])) }}"
+                    <a href="{{ route('inbox.index', array_filter(['account' => $isSelected ? null : $acc->id, 'archived' => $showArchived ? 1 : null, 'label' => $showLabel?->value])) }}"
                        class="account-pill {{ $isSelected ? 'active' : '' }}"
                        @if ($isSelected) aria-current="page" @endif
                        title="{{ $acc->email_address }}{{ $unread ? ' · '.$unread.' unread' : '' }}{{ $isSelected ? ' · click again for all accounts' : '' }}">
@@ -69,7 +71,7 @@
                 @php $selectedAccount = $selectedAccountId ? $accounts->firstWhere('id', $selectedAccountId) : null; @endphp
                 <div class="pane-head">
                     <div>
-                        <h2>{{ match (true) { $showUnread => 'Unread', $showStarred => 'Starred', $showArchived => 'Archived', default => \App\Models\MailFolder::displayName($folder) } }}</h2>
+                        <h2>{{ match (true) { $showUnread => 'Unread', $showStarred => 'Starred', $showArchived => 'Archived', $showLabel !== null => $showLabel->title(), default => \App\Models\MailFolder::displayName($folder) } }}</h2>
                         <div class="sub">
                             {{ $emails->total() }} {{ Str::plural('conversation', $emails->total()) }}
                             @if ($selectedAccount)

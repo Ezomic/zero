@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\MailLabel;
 use Database\Factories\SavedSearchFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -22,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property ?string $folder
  * @property bool $archived
  * @property bool $starred
+ * @property ?MailLabel $label
  * @property int $position
  */
 class SavedSearch extends Model
@@ -37,6 +39,7 @@ class SavedSearch extends Model
         'folder',
         'archived',
         'starred',
+        'label',
         'position',
     ];
 
@@ -45,6 +48,7 @@ class SavedSearch extends Model
         return [
             'archived' => 'boolean',
             'starred' => 'boolean',
+            'label' => MailLabel::class,
             'position' => 'integer',
         ];
     }

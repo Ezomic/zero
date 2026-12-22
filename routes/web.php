@@ -8,6 +8,7 @@ use App\Http\Controllers\ComposeController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\EmailAttachmentController;
+use App\Http\Controllers\EmailLabelController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\MailAccountController;
 use App\Http\Controllers\MailFolderController;
@@ -58,6 +59,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/emails/{email}/archive', [InboxController::class, 'archive'])->name('inbox.archive');
     Route::post('/emails/{email}/unarchive', [InboxController::class, 'unarchive'])->name('inbox.unarchive');
     Route::post('/emails/{email}/star', [InboxController::class, 'toggleStar'])->name('inbox.toggleStar');
+    Route::post('/emails/{email}/label', [EmailLabelController::class, 'update'])->name('inbox.label');
     Route::post('/emails/{email}/mute', [InboxController::class, 'toggleMute'])->name('inbox.toggleMute');
     Route::post('/emails/{email}/mark-unread', [InboxController::class, 'markUnread'])->name('inbox.markUnread');
     Route::post('/emails/{email}/move', [InboxController::class, 'move'])->name('inbox.move');

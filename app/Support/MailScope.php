@@ -42,6 +42,7 @@ final class MailScope
         public readonly bool $starred = false,
         public readonly ?string $query = null,
         public readonly bool $unread = false,
+        public readonly ?MailLabel $label = null,
     ) {}
 
     /**
@@ -61,6 +62,7 @@ final class MailScope
             starred: $request->boolean('starred'),
             query: $request->string('q')->toString() ?: null,
             unread: $request->boolean('unread'),
+            label: self::labelFrom($request),
         );
     }
 
@@ -72,7 +74,14 @@ final class MailScope
             archived: $search->archived,
             starred: $search->starred,
             query: $search->query,
+            label: $search->label,
         );
+    }
+
+    /** An unknown label is ignored, like an unknown folder. */
+    public static function labelFrom(Request $request): ?MailLabel
+    {
+        return MailLabel::tryFrom($request->string('label')->toString());
     }
 
     /**
@@ -114,6 +123,7 @@ final class MailScope
             'archived' => $this->archived ? 1 : null,
             'starred' => $this->starred ? 1 : null,
             'unread' => $this->unread ? 1 : null,
+            'label' => $this->label?->value,
         ], fn ($value) => $value !== null);
     }
 }

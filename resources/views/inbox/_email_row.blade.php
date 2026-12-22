@@ -20,6 +20,7 @@
             <span class="trow-time">{{ \App\Support\AppTimezone::local($email->sent_at)?->format('M j, g:i A') }}</span>
         </div>
         <div class="trow-subject">
+            <span class="trow-label-slot">@include('inbox._label')</span>
             {{ $email->subject }}
             @if (($threadCounts[$email->thread_id] ?? 1) > 1)
                 <span class="trow-badge">{{ $threadCounts[$email->thread_id] }}</span>

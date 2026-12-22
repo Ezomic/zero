@@ -6,6 +6,7 @@ use App\Concerns\InteractsWithCurrentUser;
 use App\Models\SavedSearch;
 use App\Models\User;
 use App\Services\Mail\SavedSearchCounts;
+use App\Support\MailLabel;
 use App\Support\MailScope;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -49,6 +50,7 @@ class SavedSearchController extends Controller
             'folder' => ['nullable', 'string', 'max:255'],
             'archived' => ['nullable', 'boolean'],
             'starred' => ['nullable', 'boolean'],
+            'label' => ['nullable', Rule::enum(MailLabel::class)],
         ]));
 
         $search = $user->savedSearches()->create([
@@ -61,6 +63,7 @@ class SavedSearchController extends Controller
             'folder' => is_string($data['folder'] ?? null) ? $data['folder'] : null,
             'archived' => (bool) ($data['archived'] ?? false),
             'starred' => (bool) ($data['starred'] ?? false),
+            'label' => MailLabel::tryFrom($request->string('label')->toString()),
             'position' => $this->nextPosition($user),
         ]);
 

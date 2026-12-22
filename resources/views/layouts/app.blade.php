@@ -190,6 +190,9 @@
                 let newestId = parseInt(list.dataset.newestId ?? '0', 10);
                 let unseen = 0;
                 let polling = false;
+                // Rows added here before Claude labelled them, and how many polls
+                // each has waited: unsure gets no label, so it stops asking.
+                const unlabelled = new Map();
 
                 // The list's own scope as the server rendered it, not the URL:
                 // /emails/{id} shows a list the URL does not describe.
@@ -199,6 +202,7 @@
                 function buildUrl() {
                     const p = new URLSearchParams(scope);
                     p.set('since', newestId);
+                    if (unlabelled.size) p.set('unlabelled', [...unlabelled.keys()].slice(0, 50).join(','));
                     return apiBase + '?' + p.toString();
                 }
 
@@ -225,8 +229,17 @@
 
                     fetch(buildUrl(), { headers: { 'Accept': 'application/json' } })
                         .then((r) => r.json())
-                        .then(({ html, newest_id }) => {
+                        .then(({ html, newest_id, labels }) => {
                             newestId = Math.max(newestId, newest_id);
+
+                            unlabelled.forEach((polls, id) => {
+                                const badge = labels?.[id];
+                                const slot = badge && list.querySelector(`[data-email-id="${id}"] .trow-label-slot`);
+                                if (slot) slot.innerHTML = badge;
+                                if (badge || polls >= 10) unlabelled.delete(id);
+                                else unlabelled.set(id, polls + 1);
+                            });
+
                             if (!html || html.length === 0) return;
 
                             const frag = document.createDocumentFragment();
@@ -236,6 +249,7 @@
                                 const row = div.firstElementChild;
                                 if (row && !list.querySelector(`[data-email-id="${row.dataset.emailId}"]`)) {
                                     frag.appendChild(row);
+                                    if (!row.querySelector('.trow-label')) unlabelled.set(row.dataset.emailId, 0);
                                 }
                             });
                             if (!frag.childElementCount) return;
