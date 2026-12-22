@@ -69,9 +69,9 @@ class GraphMailSyncService
         'deleteditems' => 'TRASH',
     ];
 
-    /** Well-known folders that are aggregate/system views, never synced as their own folder. */
+    /** Well-known folders that are never synced, nor anything inside them. */
     protected const EXCLUDED_WELL_KNOWN_FOLDERS = [
-        'junkemail', 'archive', 'outbox', 'conversationhistory', 'clutter',
+        'junkemail', 'outbox', 'conversationhistory', 'clutter',
     ];
 
     /** Messages fetched per delta page, and so stored per checkpoint. */
@@ -106,10 +106,7 @@ class GraphMailSyncService
             $unfinished = [];
 
             foreach ($folders as $graphFolderId => $localName) {
-                $folderRecord = MailFolder::updateOrCreate(
-                    ['mail_account_id' => $account->id, 'remote_path' => $graphFolderId],
-                    ['local_name' => $localName]
-                );
+                $folderRecord = $this->recordFolder($account, (string) $graphFolderId, $localName);
 
                 $this->syncFolderPage($account, $accessToken, $graphFolderId, $localName, $folderRecord);
                 $unfinished[] = [(string) $graphFolderId, $localName, $folderRecord];
@@ -281,30 +278,84 @@ class GraphMailSyncService
             }
         }
 
-        $response = Http::withToken($accessToken)
-            ->get(self::BASE_URL.'/me/mailFolders', ['$top' => 250]);
-
-        if ($response->failed()) {
-            throw new RuntimeException('Graph folder listing failed: '.$response->body());
-        }
-
-        foreach (Payload::arr($response->json(), 'value') as $folder) {
-            $id = Payload::str($folder, 'id');
-
-            if ($id === '' || isset($result[$id]) || in_array($id, $excludedIds, true)) {
-                continue;
-            }
-
-            $result[$id] = Payload::str($folder, 'displayName');
-        }
+        $this->addFolders($accessToken, self::BASE_URL.'/me/mailFolders?$top=250', '', $excludedIds, $result);
 
         return $result;
+    }
+
+    /**
+     * Adds the folders one listing returns, and the ones inside them. A
+     * nested folder is named by its path ("INBOX/Projects/Zero"), so two
+     * folders with the same name in different places stay apart.
+     *
+     * Folders inside the trash are deleted folders, and are left out.
+     *
+     * @param  list<string>  $excludedIds
+     * @param  array<string, string>  $result
+     */
+    protected function addFolders(string $accessToken, string $url, string $parent, array $excludedIds, array &$result): void
+    {
+        do {
+            $response = Http::withToken($accessToken)->get($url);
+
+            if ($response->failed()) {
+                throw new RuntimeException('Graph folder listing failed: '.$response->body());
+            }
+
+            foreach (Payload::arr($response->json(), 'value') as $folder) {
+                $id = Payload::str($folder, 'id');
+
+                if ($id === '' || in_array($id, $excludedIds, true)) {
+                    continue;
+                }
+
+                // Outlook allows a slash in a name, which here would read as
+                // another level.
+                $result[$id] ??= $parent.str_replace('/', MailFolder::SLASH_IN_NAME, Payload::str($folder, 'displayName'));
+
+                if (Payload::int($folder, 'childFolderCount') > 0 && $result[$id] !== 'TRASH') {
+                    $this->addFolders($accessToken, self::BASE_URL."/me/mailFolders/{$id}/childFolders?\$top=250", $result[$id].'/', $excludedIds, $result);
+                }
+            }
+
+            $url = Payload::nullableStr($response->json(), '@odata.nextLink');
+        } while ($url !== null);
+    }
+
+    /**
+     * Messages carry their folder's name, so a folder renamed or moved in
+     * Outlook has to take them along: delta does not report them again.
+     */
+    protected function recordFolder(MailAccount $account, string $graphFolderId, string $localName): MailFolder
+    {
+        $folder = MailFolder::firstOrNew(['mail_account_id' => $account->id, 'remote_path' => $graphFolderId]);
+        $previousName = $folder->exists ? $folder->local_name : $localName;
+
+        DB::transaction(function () use ($account, $folder, $graphFolderId, $localName, $previousName): void {
+            $folder->fill(['local_name' => $localName])->save();
+
+            if ($previousName !== $localName) {
+                Email::where('mail_account_id', $account->id)
+                    ->where('folder', $previousName)
+                    ->where('remote_folder_path', $graphFolderId)
+                    ->update(['folder' => $localName]);
+            }
+        });
+
+        return $folder;
     }
 
     /** @return array{id: string, displayName: string}|null */
     protected function getWellKnownFolder(string $accessToken, string $wellKnownName): ?array
     {
         $response = Http::withToken($accessToken)->get(self::BASE_URL."/me/mailFolders/{$wellKnownName}");
+
+        // Not every mailbox has every one of these. Being throttled or down
+        // says nothing about that, though, and going on would list the inbox
+        // or the trash as an ordinary folder.
+        if ($response->serverError() || $response->status() === 429) {
+            throw new RuntimeException("Graph folder lookup failed for {$wellKnownName}: ".$response->body());
+        }
 
         if (! $response->successful()) {
             return null;

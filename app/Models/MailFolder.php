@@ -15,6 +15,9 @@ class MailFolder extends Model
     /** Canonical folders that always get a friendly, fixed label. */
     protected const CANONICAL = ['INBOX', 'SENT', 'DRAFTS', 'TRASH'];
 
+    /** Stands in for a slash inside a folder's own name, since a real one separates levels. */
+    public const SLASH_IN_NAME = "\u{2215}";
+
     protected $fillable = [
         'mail_account_id',
         'local_name',
@@ -41,5 +44,18 @@ class MailFolder extends Model
         }
 
         return Str::afterLast($localName, '/');
+    }
+
+    /**
+     * The path as the sidebar lists it. Inbox, Sent, Drafts and Trash are not
+     * in that list, so a folder inside one of them starts at the top level.
+     */
+    public static function listedPath(string $localName): string
+    {
+        $parent = Str::before($localName, '/');
+
+        return $parent !== $localName && in_array($parent, self::CANONICAL, true)
+            ? Str::after($localName, '/')
+            : $localName;
     }
 }
