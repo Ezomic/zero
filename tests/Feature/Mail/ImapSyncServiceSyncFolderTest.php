@@ -4,6 +4,7 @@ namespace Tests\Feature\Mail;
 
 use App\Events\NewEmailArrived;
 use App\Exceptions\SyncBudgetExceededException;
+use App\Jobs\LabelEmail;
 use App\Models\Email;
 use App\Models\MailAccount;
 use App\Models\MailFolder;
@@ -16,6 +17,7 @@ use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Mockery;
 use Tests\TestCase;
 use Webklex\PHPIMAP\Address;
@@ -440,6 +442,44 @@ class ImapSyncServiceSyncFolderTest extends TestCase
         $this->service->callSyncFolder($this->account, $folder2, $incrementalFolder, 'INBOX', 5000);
 
         Event::assertDispatched(NewEmailArrived::class);
+    }
+
+    public function test_new_mail_is_queued_for_a_label_only_with_the_switch_on(): void
+    {
+        Event::fake([NewEmailArrived::class]);
+        Queue::fake();
+        $record = $this->incrementalFolderRecord(lastUid: 50);
+        $sync = function (int $uid) use ($record): void {
+            $folder = $this->makeFolder();
+            $folder->shouldReceive('examine')->andReturn(['uidvalidity' => 42]);
+            $this->mockIncrementalFetch($folder, [50, $uid], [$uid => $this->makeMessage(uid: $uid, isRead: false)]);
+            $this->service->callSyncFolder($this->account, $folder, $record->refresh(), 'INBOX', 5000);
+        };
+
+        $sync(51);
+        Queue::assertNotPushed(LabelEmail::class);
+
+        $this->account->update(['smart_labels' => true]);
+        $sync(52);
+        Queue::assertPushed(LabelEmail::class, 1);
+        Queue::assertPushedOn(LabelEmail::QUEUE, LabelEmail::class);
+    }
+
+    public function test_a_first_full_sync_queues_no_labels(): void
+    {
+        Queue::fake();
+        $this->account->update(['smart_labels' => true]);
+        $folder = $this->makeFolder();
+        $folder->shouldReceive('examine')->andReturn(['uidvalidity' => 42]);
+        $query = Mockery::mock(WhereQuery::class);
+        $folder->shouldReceive('messages')->andReturn($query);
+        $query->shouldReceive('all', 'setFetchBody', 'fetchOrderAsc')->andReturnSelf();
+        $query->shouldReceive('chunked')->andReturnUsing(fn ($callback) => $callback(new MessageCollection([$this->makeMessage(uid: 1, isRead: false)])));
+
+        $this->service->callSyncFolder($this->account, $folder, $this->incrementalFolderRecord(lastUid: 0), 'INBOX', 5000);
+
+        $this->assertSame(1, Email::count());
+        Queue::assertNotPushed(LabelEmail::class);
     }
 
     // --- reconciliation of already-stored messages (ZERO-90) ----------------

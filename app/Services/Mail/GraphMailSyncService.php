@@ -4,6 +4,7 @@ namespace App\Services\Mail;
 
 use App\Actions\Mail\ApplyRuleOutcome;
 use App\Events\NewEmailArrived;
+use App\Jobs\LabelEmail;
 use App\Models\Contact;
 use App\Models\Email;
 use App\Models\EmailAttachment;
@@ -517,6 +518,11 @@ class GraphMailSyncService
                 subject: $subject,
                 sentAt: ($sentAt ?? now())->toISOString() ?? '',
             ));
+        }
+
+        // Only mail that has just arrived: a first sync would send years of it.
+        if ($broadcastNew && $account->smart_labels) {
+            LabelEmail::dispatch($email);
         }
 
         $this->recordContacts($account, $fromAddress, $fromName, $toAddresses, $ccAddresses);

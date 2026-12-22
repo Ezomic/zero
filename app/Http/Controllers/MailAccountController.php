@@ -98,6 +98,7 @@ class MailAccountController extends Controller
             ]));
 
             $data['is_active'] = $request->boolean('is_active');
+            $data['smart_labels'] = $request->boolean('smart_labels');
 
             $account->update($data);
 
@@ -131,6 +132,7 @@ class MailAccountController extends Controller
         }
 
         $data['is_active'] = $request->boolean('is_active');
+        $data['smart_labels'] = $request->boolean('smart_labels');
 
         $account->update($data);
 

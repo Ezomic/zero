@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property string $provider
  * @property string $sync_status
  * @property bool $is_active
+ * @property bool $smart_labels
  */
 class MailAccount extends Model
 {
@@ -57,6 +58,7 @@ class MailAccount extends Model
         'sync_status_since',
         'sync_error',
         'is_active',
+        'smart_labels',
     ];
 
     // Sensitive fields are encrypted at rest automatically via Laravel's
@@ -70,6 +72,7 @@ class MailAccount extends Model
         'last_synced_at' => 'datetime',
         'sync_status_since' => 'datetime',
         'is_active' => 'boolean',
+        'smart_labels' => 'boolean',
     ];
 
     protected $hidden = [
