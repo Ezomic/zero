@@ -84,10 +84,15 @@
                     <div class="sort">Newest <svg class="ic-sm"><use href="#i-chev"/></svg></div>
                 </div>
 
-                <form method="POST" action="{{ route('inbox.bulk') }}" id="bulk-form">
+                <form method="POST" action="{{ route('inbox.bulk') }}" id="bulk-form" data-total="{{ $emails->total() }}">
                     @csrf
+                    {{-- Which list this is, for "Select all". --}}
+                    @foreach ($scopeParams as $name => $value)
+                        <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+                    @endforeach
+                    <input type="hidden" name="up_to" value="{{ $newestId }}">
                     <div class="toolbar">
-                        <input type="checkbox" id="select-all" title="Select all">
+                        <input type="checkbox" id="select-all" title="Select every conversation in this list" autocomplete="off">
                         <div class="sep"></div>
                         @unless ($showArchived)
                             <button type="submit" name="action" value="archive" class="icon-btn" title="Archive"><svg class="ic-sm"><use href="#i-archive"/></svg></button>
@@ -96,7 +101,8 @@
                         @endunless
                         <button type="submit" name="action" value="read" class="icon-btn" title="Mark read"><svg class="ic-sm"><use href="#i-check"/></svg></button>
                         <button type="submit" name="action" value="unread" class="icon-btn" title="Mark unread"><svg class="ic-sm"><use href="#i-unread"/></svg></button>
-                        <button type="submit" name="action" value="delete" class="icon-btn" title="Delete" style="color:var(--danger);" onclick="return confirm('Delete selected conversations?')"><svg class="ic-sm"><use href="#i-trash"/></svg></button>
+                        <button type="submit" name="action" value="delete" class="icon-btn" title="Delete" style="color:var(--danger);"><svg class="ic-sm"><use href="#i-trash"/></svg></button>
+                        <span id="selected-count" class="selected-count" aria-live="polite"></span>
                     </div>
                 </form>
 
@@ -125,9 +131,89 @@
 
 @section('scripts')
     <script>
-        document.getElementById('select-all')?.addEventListener('change', function () {
-            document.querySelectorAll('.row-checkbox').forEach((cb) => { cb.checked = this.checked; });
-        });
+        // "Select all" is every conversation in this list, also the ones the
+        // page has not loaded. The server works out which those are; the page
+        // only names the ones unticked again.
+        (function () {
+            const form = document.getElementById('bulk-form');
+            const selectAll = document.getElementById('select-all');
+            const list = document.getElementById('email-list');
+            if (!form || !selectAll || !list) return;
+
+            const total = Number(form.dataset.total);
+            const upTo = Number(form.elements.up_to.value);
+            const shown = document.getElementById('selected-count');
+            let whole = false;
+
+            const rows = () => [...list.querySelectorAll('.row-checkbox')];
+            // Mail that arrived after the page loaded is not part of it.
+            const isPart = (cb) => Number(cb.value) <= upTo;
+            const unticked = () => rows().filter((cb) => isPart(cb) && !cb.checked);
+            const extra = () => rows().filter((cb) => !isPart(cb) && cb.checked);
+            const count = () => whole ? Math.max(0, total - unticked().length) : rows().filter((cb) => cb.checked).length;
+
+            function refresh() {
+                const n = count();
+                if (whole && n === 0) whole = false;
+                selectAll.checked = whole && unticked().length === 0;
+                selectAll.indeterminate = n > 0 && !selectAll.checked;
+                const everything = whole && unticked().length === 0;
+                shown.textContent = n === 0 ? '' : `${everything ? 'All ' : ''}${n.toLocaleString('en')} selected`;
+            }
+
+            selectAll.addEventListener('change', () => {
+                whole = selectAll.checked;
+                rows().forEach((cb) => { cb.checked = whole && isPart(cb); });
+                refresh();
+            });
+
+            list.addEventListener('change', (e) => {
+                if (!e.target.matches('.row-checkbox')) return;
+                // The whole list and a newer message cannot go in one request.
+                if (whole && extra().length) {
+                    e.target.checked = false;
+                    alert('This message arrived after you opened the list. Reload the page to include it.');
+                }
+                refresh();
+            });
+
+            // Rows that load while everything is selected are selected too.
+            new MutationObserver((changes) => {
+                if (!whole) return;
+                changes.forEach((change) => change.addedNodes.forEach((node) => {
+                    const cb = node.querySelector?.('.row-checkbox');
+                    if (cb && isPart(cb)) cb.checked = true;
+                }));
+                refresh();
+            }).observe(list, { childList: true });
+
+            form.addEventListener('submit', (e) => {
+                const n = count();
+                if (n === 0) {
+                    e.preventDefault();
+                    return;
+                }
+                const action = e.submitter?.value;
+                const what = `${n.toLocaleString('en')} conversation${n === 1 ? '' : 's'}`;
+                if (action === 'delete' && !confirm(whole
+                    ? `Delete ${what}, including the ones not loaded on this page? They are also deleted on the mail server, with their messages in other folders.`
+                    : `Delete ${what}?`)) {
+                    e.preventDefault();
+                } else if (action !== 'delete' && whole && n > rows().length && !confirm(`Do this for ${what}, including the ones not loaded on this page?`)) {
+                    e.preventDefault();
+                }
+            });
+
+            form.addEventListener('formdata', (e) => {
+                if (!whole) return;
+                e.formData.delete('ids[]');
+                e.formData.set('all', '1');
+                e.formData.set('except', unticked().map((cb) => cb.value).join(','));
+            });
+
+            // The browser can bring ticked rows back with the page.
+            window.addEventListener('pageshow', refresh);
+        })();
 
         (function () {
             const pane = document.getElementById('reading-pane');
