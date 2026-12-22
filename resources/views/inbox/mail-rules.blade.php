@@ -3,7 +3,7 @@
 @section('title', 'Rules')
 
 @php
-    $fieldLabels = ['from' => 'Sender', 'to' => 'Recipient', 'subject' => 'Subject'];
+    $fieldLabels = ['from' => 'Sender', 'to' => 'Recipient', 'subject' => 'Subject', 'label' => 'Label'];
     $actionLabels = ['archive' => 'Archive', 'star' => 'Star', 'mark_read' => 'Mark as read', 'file' => 'File into'];
 @endphp
 
@@ -15,7 +15,7 @@
 
     <h2 style="margin:0 0 4px; font-size:17px;">Rules</h2>
     <p style="margin:0 0 16px; color:var(--text-dim); font-size:13px;">
-        Rules run on new inbox mail as it arrives, from the top of the list down. Every rule that matches applies, so one message can be starred and filed; if two rules name a folder, the higher one wins. Nothing is ever deleted. Mail you move or archive by hand afterwards is left alone.
+        Rules run on new inbox mail as it arrives, from the top of the list down. Every rule that matches applies, so one message can be starred and filed; if two rules name a folder, the higher one wins. Nothing is ever deleted. Mail you move or archive by hand afterwards is left alone. Label rules run a few seconds later, once Claude has labelled the message, and only on accounts with smart labels on.
     </p>
 
     @if ($errors->any())
@@ -35,13 +35,22 @@
                 <option value="from">Sender</option>
                 <option value="to">Recipient (To or Cc)</option>
                 <option value="subject">Subject</option>
+                <option value="label">Label</option>
             </select>
-            <select name="operator" aria-label="Match">
+            <template x-if="field === 'label'"><input type="hidden" name="operator" value="is"></template>
+            <span x-show="field === 'label'" x-cloak>is</span>
+            <select name="operator" aria-label="Match" x-show="field !== 'label'" x-bind:disabled="field === 'label'">
                 <option value="contains" @selected(old('operator') === 'contains')>contains</option>
                 <option value="is" @selected(old('operator') === 'is')>is exactly</option>
                 <option value="domain" x-bind:disabled="field === 'subject'" @selected(old('operator') === 'domain')>has the domain</option>
             </select>
-            <input type="text" name="value" value="{{ old('value') }}" maxlength="255" required placeholder="Plain text, any case" aria-label="Text to match">
+            <input type="text" name="value" value="{{ old('value') }}" maxlength="255" required placeholder="Plain text, any case" aria-label="Text to match"
+                   x-show="field !== 'label'" x-bind:disabled="field === 'label'">
+            <select name="value" aria-label="Label to match" x-show="field === 'label'" x-cloak x-bind:disabled="field !== 'label'">
+                @foreach (\App\Support\MailLabel::cases() as $label)
+                    <option value="{{ $label->value }}" @selected(old('value') === $label->value)>{{ $label->title() }}</option>
+                @endforeach
+            </select>
         </div>
         <div class="rule-form-row">
             <span class="rule-form-label">Then</span>
@@ -88,13 +97,14 @@
                         <div class="rule-sentence">
                             {{ $fieldLabels[$rule->field] ?? $rule->field }}
                             {{ $rule->operator === 'domain' ? 'domain is' : ($rule->operator === 'is' ? 'is' : 'contains') }}
-                            <strong>{{ $rule->value }}</strong>
+                            <strong>{{ $rule->valueTitle() }}</strong>
                             <span class="rule-arrow">&rarr;</span>
                             {{ $actionLabels[$rule->action] ?? $rule->action }}@if ($rule->action === 'file') <strong>{{ $rule->folder }}</strong>@endif
                         </div>
                         <div class="saved-meta">
                             <span>{{ $accountName }}</span>
                             @if ($rule->stop_on_match)<span>stops further rules</span>@endif
+                            @if ($rule->field === 'label' && ! $user->mailAccounts->contains(fn ($account) => $account->smart_labels && in_array($rule->mail_account_id, [null, $account->id], true)))<span style="color:var(--danger);">smart labels are off, rule is paused</span>@endif
                             @if ($folderMissing)<span style="color:var(--danger);">folder not found, rule is paused</span>@endif
                         </div>
                     </div>

@@ -5,6 +5,7 @@ namespace App\Actions\Mail;
 use App\Models\MailFolder;
 use App\Models\MailRule;
 use App\Models\User;
+use App\Support\MailLabel;
 use App\Support\MailRules\RuleMatcher;
 use App\Support\Payload;
 use Illuminate\Contracts\Validation\Validator as ValidatorContract;
@@ -51,6 +52,16 @@ class CreateMailRule
                 $validator->errors()->add('operator', 'A subject has no domain.');
             }
 
+            if ($this->string($input, 'field') === MailRule::LABEL) {
+                if ($this->string($input, 'operator') !== MailRule::IS) {
+                    $validator->errors()->add('operator', 'A label can only be matched exactly.');
+                }
+
+                if (MailLabel::tryFrom($value) === null) {
+                    $validator->errors()->add('value', 'Pick a label.');
+                }
+            }
+
             if ($this->string($input, 'action') !== MailRule::FILE || $validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -92,7 +103,7 @@ class CreateMailRule
         $operator = $this->string($input, 'operator');
         $value = $this->value($input);
 
-        if ($operator === MailRule::IS && $field !== MailRule::SUBJECT && ! filter_var($value, FILTER_VALIDATE_EMAIL)) {
+        if ($operator === MailRule::IS && in_array($field, [MailRule::FROM, MailRule::TO], true) && ! filter_var($value, FILTER_VALIDATE_EMAIL)) {
             return 'That is not an email address.';
         }
 

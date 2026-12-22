@@ -6,6 +6,7 @@ use App\Models\Email;
 use App\Models\MailAccount;
 use App\Models\MailFolder;
 use App\Models\MailRule;
+use App\Support\MailLabel;
 use App\Support\MailRules\MessageFacts;
 use App\Support\MailRules\RetroWindow;
 use App\Support\MailRules\RuleMatcher;
@@ -57,7 +58,7 @@ class ApplyRuleToExistingMail
         $more = $candidates->count() > $this->scanLimit;
         $window = $candidates->take($this->scanLimit);
 
-        $matches = $window->filter(fn (Email $email): bool => RuleMatcher::matches($rule, $this->factsFor($email)))->values();
+        $matches = $window->filter(fn (Email $email): bool => RuleMatcher::matches($rule, MessageFacts::of($email)))->values();
 
         if ($apply) {
             $this->actOn($rule, $accountIds, $matches);
@@ -116,31 +117,22 @@ class ApplyRuleToExistingMail
     protected function candidates(MailRule $rule, array $accountIds, ?int $before): Builder
     {
         return Email::query()
-            ->select(['id', 'mail_account_id', 'from_address', 'from_name', 'to_addresses', 'cc_addresses', 'subject', 'uid', 'folder', 'remote_folder_path', 'is_read', 'is_starred', 'is_archived', 'sent_at'])
+            ->select(['id', 'mail_account_id', 'from_address', 'from_name', 'to_addresses', 'cc_addresses', 'subject', 'uid', 'folder', 'remote_folder_path', 'is_read', 'is_starred', 'is_archived', 'sent_at', 'label', 'label_source', 'labelled_at'])
             ->whereIn('mail_account_id', $accountIds)
             ->where('folder', 'INBOX')
             ->where('is_deleted', false)
             ->where('is_archived', false)
             ->when($before !== null, fn (Builder $query) => $query->where('id', '<', $before))
+            // Narrowed here rather than left to the match, so mail that has
+            // had its reply no longer counts as needing one.
+            ->when($rule->field === MailRule::LABEL, function (Builder $query) use ($rule): void {
+                $label = MailLabel::tryFrom($rule->value);
+                $label ? $query->labelled($label) : $query->whereRaw('1 = 0');
+            })
             ->when($rule->action === MailRule::STAR, fn (Builder $query) => $query->where('is_starred', false))
             ->when($rule->action === MailRule::MARK_READ, fn (Builder $query) => $query->where('is_read', false))
             ->when($rule->action === MailRule::FILE, fn (Builder $query) => $query->whereNotNull('uid')->where('uid', '!=', ''))
             ->orderByDesc('id');
-    }
-
-    protected function factsFor(Email $email): MessageFacts
-    {
-        $recipients = [];
-
-        foreach ([$email->to_addresses, $email->cc_addresses] as $list) {
-            foreach (is_array($list) ? $list : [] as $recipient) {
-                if (is_string($recipient)) {
-                    $recipients[] = $recipient;
-                }
-            }
-        }
-
-        return new MessageFacts($email->from_address, $email->from_name, $recipients, (string) $email->subject);
     }
 
     /**
@@ -168,17 +160,7 @@ class ApplyRuleToExistingMail
                 $current = $this->candidates($rule, $accountIds, null)->whereKey($matches->pluck('id')->all())->lockForUpdate()->get();
 
                 foreach ($current as $email) {
-                    $wasStarred = $email->is_starred;
-                    $wasRead = $email->is_read;
-
-                    $email->update(array_filter([
-                        'is_archived' => $outcome->archivedByRuleId !== null ? true : null,
-                        'archived_by_rule_id' => $outcome->archivedByRuleId,
-                        'is_starred' => $outcome->star ? true : null,
-                        'is_read' => $outcome->markRead ? true : null,
-                    ], fn (mixed $value): bool => $value !== null));
-
-                    $this->applyOutcome->handle($email, $outcome, $wasStarred, $wasRead);
+                    $this->applyOutcome->toStored($email, $outcome);
                 }
             });
         } finally {

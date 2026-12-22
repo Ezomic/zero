@@ -3,7 +3,7 @@
 @section('title', 'Apply rule')
 
 @php
-    $fieldLabels = ['from' => 'Sender', 'to' => 'Recipient', 'subject' => 'Subject'];
+    $fieldLabels = ['from' => 'Sender', 'to' => 'Recipient', 'subject' => 'Subject', 'label' => 'Label'];
     $actionLabels = ['archive' => 'archive', 'star' => 'star', 'mark_read' => 'mark as read', 'file' => 'file into '.$rule->folder];
 @endphp
 
@@ -17,7 +17,7 @@
     <p style="margin:0 0 16px; color:var(--text-dim); font-size:13px;">
         {{ $fieldLabels[$rule->field] ?? $rule->field }}
         {{ $rule->operator === 'domain' ? 'domain is' : ($rule->operator === 'is' ? 'is' : 'contains') }}
-        <strong>{{ $rule->value }}</strong>, then {{ $actionLabels[$rule->action] ?? $rule->action }}.
+        <strong>{{ $rule->valueTitle() }}</strong>, then {{ $actionLabels[$rule->action] ?? $rule->action }}.
     </p>
 
     @if (session('status'))

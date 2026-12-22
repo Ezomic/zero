@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\MailLabel;
 use App\Support\MailRules\MessageFacts;
 use App\Support\MailRules\RuleMatcher;
 use App\Support\MailRules\RuleOutcome;
@@ -36,7 +37,10 @@ class MailRule extends Model
 
     public const SUBJECT = 'subject';
 
-    public const FIELDS = [self::FROM, self::TO, self::SUBJECT];
+    /** What Claude or the user says the message is, see MailLabel. */
+    public const LABEL = 'label';
+
+    public const FIELDS = [self::FROM, self::TO, self::SUBJECT, self::LABEL];
 
     public const CONTAINS = 'contains';
 
@@ -117,6 +121,32 @@ class MailRule extends Model
     public static function outcomeFor(MailAccount $account, MessageFacts $facts): RuleOutcome
     {
         return RuleMatcher::evaluate(static::rulesFor($account), $facts);
+    }
+
+    /**
+     * What the label rules make of a message that has just been labelled. The
+     * other rules had their turn when it arrived; here they only count for
+     * where the list stops.
+     */
+    public static function labelOutcomeFor(MailAccount $account, MessageFacts $facts): RuleOutcome
+    {
+        $reached = [];
+
+        foreach (static::rulesFor($account) as $rule) {
+            if ($rule->field === self::LABEL) {
+                $reached[] = $rule;
+            } elseif ($rule->stop_on_match && RuleMatcher::matches($rule, $facts)) {
+                break;
+            }
+        }
+
+        return RuleMatcher::evaluate($reached, $facts);
+    }
+
+    /** The value as a person would write it. */
+    public function valueTitle(): string
+    {
+        return ($this->field === self::LABEL ? MailLabel::tryFrom($this->value)?->title() : null) ?? $this->value;
     }
 
     /**

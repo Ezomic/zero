@@ -65,6 +65,22 @@ class ApplyRuleOutcome
         }
     }
 
+    /** The whole outcome on mail that is already stored: the local flags first, then the server's half. */
+    public function toStored(Email $email, RuleOutcome $outcome): void
+    {
+        $wasStarred = $email->is_starred;
+        $wasRead = $email->is_read;
+
+        $email->update(array_filter([
+            'is_archived' => $outcome->archivedByRuleId !== null ? true : null,
+            'archived_by_rule_id' => $outcome->archivedByRuleId,
+            'is_starred' => $outcome->star ? true : null,
+            'is_read' => $outcome->markRead ? true : null,
+        ], fn (mixed $value): bool => $value !== null));
+
+        $this->handle($email, $outcome, $wasStarred, $wasRead);
+    }
+
     public static function dispatchQueued(MailAccount $account): void
     {
         if (! isset(static::$accountsToDrain[(int) $account->id])) {
