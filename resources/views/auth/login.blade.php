@@ -4,7 +4,16 @@
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    <a href="{{ route('sso.redirect') }}" class="btn primary" style="display:block; width:100%; text-align:center; text-decoration:none; box-sizing:border-box;">
+    <label class="keep-signed-in">
+        <input type="checkbox" id="keep-signed-in" aria-describedby="keep-signed-in-hint">
+        {{ __('Keep me signed in') }}
+    </label>
+    <p id="keep-signed-in-hint" class="keep-signed-in-hint">
+        Leave this off on a shared computer: you're signed out after {{ $signedOutAfter }} without activity.
+        Use a login code there, because Thijssensoftware itself stays signed in.
+    </p>
+
+    <a id="sso-login" href="{{ route('sso.redirect') }}" class="btn primary" style="display:block; width:100%; text-align:center; text-decoration:none; box-sizing:border-box;">
         {{ __('Sign in with Thijssensoftware') }}
     </a>
 
@@ -23,6 +32,7 @@
 
     <form method="POST" action="{{ route('login.code.send') }}">
         @csrf
+        <input type="hidden" name="keep" id="keep-with-code" value="0">
         <div class="field">
             <x-input-label for="email" :value="__('Email')" />
             <x-text-input id="email" type="email" name="email" :value="old('email')" required autocomplete="username" />
@@ -43,6 +53,22 @@
             </button>
         </form>
     @endif
+
+    <script>
+        (function () {
+            const keep = document.getElementById('keep-signed-in');
+            const ssoUrl = '{{ route('sso.redirect') }}';
+
+            const apply = () => {
+                document.getElementById('sso-login').href = ssoUrl + (keep.checked ? '?keep=1' : '');
+                document.getElementById('keep-with-code').value = keep.checked ? '1' : '0';
+            };
+
+            keep.addEventListener('change', apply);
+            // The browser may put the tick back after this has run.
+            window.addEventListener('pageshow', apply);
+        })();
+    </script>
 
     <script>
         (function () {
@@ -79,7 +105,7 @@
                             Accept: 'application/json',
                             'X-CSRF-TOKEN': csrfToken,
                         },
-                        body: JSON.stringify({ credential: credential.toJSON(), remember: true }),
+                        body: JSON.stringify({ credential: credential.toJSON(), remember: document.getElementById('keep-signed-in').checked }),
                     });
                     if (! loginRes.ok) throw new Error();
 

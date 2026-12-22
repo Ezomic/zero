@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EndBriefSignIn;
 use App\Http\Middleware\RedirectIfNotSecure;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(prepend: [
             RedirectIfNotSecure::class,
+        ], append: [
+            EndBriefSignIn::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
