@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Mail\ActOnWholeList;
 use App\Actions\Mail\BuildScopedEmailQuery;
 use App\Actions\Mail\MoveThread;
 use App\Actions\Mail\QueueMirrorAction;
@@ -24,6 +25,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class InboxController extends Controller
@@ -209,6 +211,7 @@ class InboxController extends Controller
             // search or an older opened mail made every newer inbox thread
             // look new (ZERO-146).
             'newestId' => $this->newestStoredId(),
+            'scopeParams' => $scope->toQueryParams(),
             // Prepending only makes sense at the top of the list.
             'pollParams' => $emails->onFirstPage() ? $scope->toQueryParams() : null,
         ];
@@ -398,9 +401,30 @@ class InboxController extends Controller
      * Bulk archive/unarchive/delete/read/unread from the inbox list's
      * checkbox selection. Each selected row represents a whole thread, so
      * the action cascades to every message in it.
+     *
+     * With `all`, it is every conversation in the list the page shows, which
+     * the request describes as the inbox route does.
      */
-    public function bulk(Request $request): RedirectResponse
+    public function bulk(Request $request, ActOnWholeList $wholeList): RedirectResponse
     {
+        if ($request->boolean('all')) {
+            $request->validate([
+                'action' => ['required', 'in:archive,unarchive,delete,read,unread'],
+                'up_to' => ['required', 'integer', 'min:1'],
+                'except' => ['nullable', 'string', 'regex:/^\d+(,\d+)*$/'],
+            ]);
+
+            $count = $wholeList->handle(
+                $this->currentUser(),
+                $this->requestedScope($request),
+                $request->string('action')->toString(),
+                $request->integer('up_to'),
+                array_values(array_filter(array_map('intval', explode(',', $request->string('except')->toString())))),
+            );
+
+            return back()->with('status', number_format($count).' '.Str::plural('conversation', $count).' updated.');
+        }
+
         $validated = $request->validate([
             'action' => ['required', 'in:archive,unarchive,delete,read,unread'],
             'ids' => ['required', 'array'],
@@ -465,18 +489,7 @@ class InboxController extends Controller
             return response()->json(['html' => [], 'newest_id' => $this->newestStoredId()]);
         }
 
-        // The folder is not checked against the account's folder list: the
-        // scoped query only ever reads this user's mail, and show() lists
-        // folders that list leaves out.
-        $base = $this->scopedQuery->handle($this->currentUser(), new MailScope(
-            accountId: $request->filled('account') ? $request->integer('account') : null,
-            folder: $request->string('folder')->toString() ?: 'INBOX',
-            archived: $request->boolean('archived'),
-            starred: $request->boolean('starred'),
-            query: $request->string('q')->toString() ?: null,
-            unread: $request->boolean('unread'),
-            label: MailScope::labelFrom($request),
-        ))->where('id', '>', $since);
+        $base = $this->scopedQuery->handle($this->currentUser(), $this->requestedScope($request))->where('id', '>', $since);
 
         $latestPerThread = (clone $base)->reorder()
             ->selectRaw('MAX(id) as id')
@@ -506,6 +519,24 @@ class InboxController extends Controller
             'newest_id' => $emails->max('id'),
             'labels' => $this->labelBadges($request),
         ]);
+    }
+
+    /**
+     * The list a page says it shows. The folder is not checked against the
+     * account's folder list: the scoped query only ever reads this user's
+     * mail, and show() lists folders that list leaves out.
+     */
+    protected function requestedScope(Request $request): MailScope
+    {
+        return new MailScope(
+            accountId: $request->filled('account') ? $request->integer('account') : null,
+            folder: $request->string('folder')->toString() ?: 'INBOX',
+            archived: $request->boolean('archived'),
+            starred: $request->boolean('starred'),
+            query: $request->string('q')->toString() ?: null,
+            unread: $request->boolean('unread'),
+            label: MailScope::labelFrom($request),
+        );
     }
 
     /**
