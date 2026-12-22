@@ -7,6 +7,7 @@
         <meta name="csrf-token" content="{{ csrf_token() }}">
 
         @include('partials.pwa-head')
+        @include('partials.forget-saved-mail')
 
         <title>{{ $title }} &middot; Zero</title>
 

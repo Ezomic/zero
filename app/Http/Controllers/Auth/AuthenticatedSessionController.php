@@ -29,6 +29,8 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerateToken();
 
-        return redirect('/');
+        // The browser's own copies of what was read, including the pages its
+        // Back button would bring back. The service worker clears its store.
+        return redirect('/')->withHeaders(['Clear-Site-Data' => '"cache"']);
     }
 }
