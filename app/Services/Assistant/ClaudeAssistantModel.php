@@ -4,10 +4,14 @@ namespace App\Services\Assistant;
 
 use Anthropic\Beta\Messages\BetaAssistantMessageParam;
 use Anthropic\Beta\Messages\BetaOutputConfig\Effort;
+use Anthropic\Beta\Messages\BetaThinkingBlockBinding;
+use Anthropic\Beta\Messages\BetaThinkingConfigAdaptive;
+use Anthropic\Beta\Messages\BetaThinkingPrefixMismatchBehavior;
 use Anthropic\Beta\Messages\BetaUserMessageParam;
 use Anthropic\Client;
 use Anthropic\RequestOptions;
 use GuzzleHttp\Client as Guzzle;
+use Psr\Http\Client\ClientInterface;
 
 /**
  * The assistant's requests to the Messages API.
@@ -34,7 +38,7 @@ class ClaudeAssistantModel implements AssistantModel
             apiKey: $this->key(),
             requestOptions: RequestOptions::with(
                 maxRetries: 2,
-                transporter: new Guzzle(['timeout' => self::TIMEOUT_SECONDS]),
+                transporter: $this->transporter(),
             ),
             // Tracing can export message content, and mail must not leave this request.
             openTelemetry: false,
@@ -53,8 +57,14 @@ class ClaudeAssistantModel implements AssistantModel
             fallbacks: 'default',
             outputConfig: ['effort' => Effort::tryFrom($this->config('effort', 'medium')) ?? Effort::MEDIUM],
             system: $system,
+            // Earlier thinking is only valid with the same prompt and tools, so
+            // a deploy that changes either would fail every open chat with a
+            // 400. Dropping it costs the chat some reasoning and nothing else.
+            thinking: BetaThinkingConfigAdaptive::with(
+                blockBinding: BetaThinkingBlockBinding::with(prefixMismatchBehavior: BetaThinkingPrefixMismatchBehavior::DROP_BLOCK),
+            ),
             tools: $tools,
-            betas: ['server-side-fallback-2026-07-01'],
+            betas: ['server-side-fallback-2026-07-01', 'thinking-binding-controls-2026-08-01'],
         );
 
         /** @var list<array<string, mixed>> $content */
@@ -66,6 +76,11 @@ class ClaudeAssistantModel implements AssistantModel
             inputTokens: (int) ($message->usage->inputTokens ?? 0),
             outputTokens: (int) ($message->usage->outputTokens ?? 0),
         );
+    }
+
+    protected function transporter(): ClientInterface
+    {
+        return new Guzzle(['timeout' => self::TIMEOUT_SECONDS]);
     }
 
     protected function key(): string
