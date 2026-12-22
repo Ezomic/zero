@@ -40,10 +40,15 @@ use RuntimeException;
  * caught up — this becomes the bookmark for the next incremental check).
  * Whichever URL comes back is stored as-is in `mail_folders.delta_link` and
  * replayed verbatim next sync — no stored link at all means "start from
- * scratch". Only one page is processed per sync() call per folder, so a
- * large mailbox's first backfill spreads checkpointed progress across
- * multiple 5-minute scheduler runs instead of risking the job's timeout
- * mid-fetch, mirroring ImapSyncService's chunked full-sync checkpointing.
+ * scratch". Every folder gets one page per sync() call, so new mail never
+ * waits for history. The rest of HISTORY_SECONDS then goes to folders with
+ * more pages queued. Each page is checkpointed, so a large mailbox's first
+ * backfill simply continues in the next scheduler run.
+ *
+ * The page size goes in a Prefer header. `$top` looks like the same thing,
+ * but on a delta query it caps the whole result: `$top=50` returned 50
+ * messages in pages of 10 and then a deltaLink, as if a folder of 19,000 were
+ * done, and the rest never came.
  *
  * `delta_link` values are distinguishable without a separate flag: a
  * deltaLink always contains `deltatoken=`, a nextLink always contains
@@ -69,9 +74,12 @@ class GraphMailSyncService
         'junkemail', 'archive', 'outbox', 'conversationhistory', 'clutter',
     ];
 
-    /** Messages fetched per delta page — kept small so one HTTP round trip
-     *  checkpoints quickly, same rationale as ImapSyncService::FULL_SYNC_CHUNK_SIZE. */
-    protected const PAGE_SIZE = 50;
+    /** Messages fetched per delta page, and so stored per checkpoint. */
+    protected const PAGE_SIZE = 200;
+
+    /** How long one run may spend on older pages. Under the five minutes
+     *  between runs, and short enough not to hold a shared worker for long. */
+    protected const int HISTORY_SECONDS = 120;
 
     protected const MESSAGE_SELECT = 'subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,flag,conversationId,internetMessageId,hasAttachments';
 
@@ -95,6 +103,8 @@ class GraphMailSyncService
 
             $folders = $this->foldersToSync($accessToken);
 
+            $unfinished = [];
+
             foreach ($folders as $graphFolderId => $localName) {
                 $folderRecord = MailFolder::updateOrCreate(
                     ['mail_account_id' => $account->id, 'remote_path' => $graphFolderId],
@@ -102,7 +112,10 @@ class GraphMailSyncService
                 );
 
                 $this->syncFolderPage($account, $accessToken, $graphFolderId, $localName, $folderRecord);
+                $unfinished[] = [(string) $graphFolderId, $localName, $folderRecord];
             }
+
+            $this->continueHistory($account, $accessToken, $unfinished);
 
             $account->update([
                 'sync_status' => 'idle',
@@ -302,6 +315,32 @@ class GraphMailSyncService
         return ['id' => Payload::str($folder, 'id'), 'displayName' => Payload::str($folder, 'displayName')];
     }
 
+    /**
+     * Takes turns between the folders that have more pages, so a small folder
+     * is not left waiting behind an inbox of years.
+     *
+     * @param  list<array{string, string, MailFolder}>  $folders
+     */
+    protected function continueHistory(MailAccount $account, string $accessToken, array $folders): void
+    {
+        $deadline = now()->addSeconds(static::HISTORY_SECONDS);
+
+        while ($folders = array_values(array_filter($folders, fn (array $folder): bool => $this->hasMorePages($folder[2])))) {
+            foreach ($folders as [$graphFolderId, $localName, $folderRecord]) {
+                if (now()->greaterThanOrEqualTo($deadline)) {
+                    return;
+                }
+
+                $this->syncFolderPage($account, $accessToken, $graphFolderId, $localName, $folderRecord);
+            }
+        }
+    }
+
+    protected function hasMorePages(MailFolder $folder): bool
+    {
+        return $folder->delta_link !== null && str_contains($folder->delta_link, 'skiptoken=');
+    }
+
     protected function syncFolderPage(MailAccount $account, string $accessToken, string $graphFolderId, string $localName, MailFolder $folderRecord): void
     {
         $wasCaughtUp = $folderRecord->delta_link !== null && str_contains($folderRecord->delta_link, 'deltatoken=');
@@ -311,11 +350,13 @@ class GraphMailSyncService
         // strip it (Guzzle treats an explicit 'query' option, even empty, as
         // authoritative over whatever the URL already contains), so replay
         // it as a bare URL instead of appending one.
+        $request = Http::withToken($accessToken)->withHeaders(['Prefer' => 'odata.maxpagesize='.self::PAGE_SIZE]);
+
         $response = $folderRecord->delta_link
-            ? Http::withToken($accessToken)->get($folderRecord->delta_link)
-            : Http::withToken($accessToken)->get(
+            ? $request->get($folderRecord->delta_link)
+            : $request->get(
                 self::BASE_URL."/me/mailFolders/{$graphFolderId}/messages/delta",
-                ['$select' => self::MESSAGE_SELECT, '$top' => self::PAGE_SIZE]
+                ['$select' => self::MESSAGE_SELECT]
             );
 
         if ($response->status() === 410) {
@@ -353,7 +394,13 @@ class GraphMailSyncService
                 continue;
             }
 
-            $this->storeMessage($account, $localName, $graphFolderId, $keyed, broadcastNew: $wasCaughtUp);
+            // Mail that was in the mailbox before Zero was is history, and
+            // rules are for new mail: they would otherwise move years of it
+            // around on the server.
+            $receivedAt = Payload::nullableStr($keyed, 'receivedDateTime');
+            $isNew = $wasCaughtUp || ($receivedAt !== null && $account->created_at !== null && Carbon::parse($receivedAt)->greaterThanOrEqualTo($account->created_at));
+
+            $this->storeMessage($account, $localName, $graphFolderId, $keyed, broadcastNew: $wasCaughtUp, applyRules: $isNew);
         }
 
         $nextLink = Payload::nullableStr($data, '@odata.nextLink') ?? Payload::nullableStr($data, '@odata.deltaLink');
@@ -414,7 +461,7 @@ class GraphMailSyncService
     /**
      * @param  array<string, mixed>  $message
      */
-    protected function storeMessage(MailAccount $account, string $folderName, string $graphFolderId, array $message, bool $broadcastNew): void
+    protected function storeMessage(MailAccount $account, string $folderName, string $graphFolderId, array $message, bool $broadcastNew, bool $applyRules = true): void
     {
         $uid = Payload::str($message, 'id');
 
@@ -459,7 +506,7 @@ class GraphMailSyncService
         // silent, decided before the create and before the broadcast.
         $muted = MutedThread::isMuted((int) $account->id, $threadId);
 
-        $ruled = $folderName === 'INBOX' && ! $muted
+        $ruled = $folderName === 'INBOX' && ! $muted && $applyRules
             ? MailRule::outcomeFor($account, new MessageFacts($fromAddress, $fromName, array_merge($toAddresses, $ccAddresses), $subject))
             : new RuleOutcome;
 

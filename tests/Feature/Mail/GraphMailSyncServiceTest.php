@@ -150,7 +150,7 @@ class GraphMailSyncServiceTest extends TestCase
             $folderRecord->fresh()->delta_link
         );
 
-        Http::assertSent(fn ($request) => str_contains(urldecode($request->url()), '$select=') && str_contains(urldecode($request->url()), '$top='));
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'select=') && ! str_contains($request->url(), 'top=') && $request->hasHeader('Prefer', 'odata.maxpagesize=200'));
     }
 
     public function test_replays_stored_delta_link_verbatim_without_adding_query_params(): void
