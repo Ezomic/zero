@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Actions\Mail\ApplyLabelRules;
 use App\Models\Email;
 use App\Models\MailAccount;
 use App\Models\MutedThread;
@@ -37,10 +38,20 @@ class LabelEmail implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
+    /** Off for mail that was already here, which rules only touch when asked. */
+    public bool $applyRules = true;
+
     public function __construct(
         public Email $email,
     ) {
         $this->onQueue(self::QUEUE);
+    }
+
+    public function withoutRules(): self
+    {
+        $this->applyRules = false;
+
+        return $this;
     }
 
     /** @return array<int, int> */
@@ -49,7 +60,7 @@ class LabelEmail implements ShouldQueue
         return [30, 60, 300, 900];
     }
 
-    public function handle(LabelModel $model, ImapSyncService $imap, GraphMailSyncService $graph): void
+    public function handle(LabelModel $model, ImapSyncService $imap, GraphMailSyncService $graph, ApplyLabelRules $rules): void
     {
         $email = $this->email;
         $account = $email->mailAccount;
@@ -68,7 +79,11 @@ class LabelEmail implements ShouldQueue
 
         $label = $model->label(LabelPrompt::for($email));
 
-        $this->store($email, ['label' => $label, 'ai_label' => $label, 'label_source' => MailLabel::SOURCE_AI, 'labelled_at' => now()]);
+        $stored = $this->store($email, ['label' => $label, 'ai_label' => $label, 'label_source' => MailLabel::SOURCE_AI, 'labelled_at' => now()]);
+
+        if ($stored && $label !== null && $this->applyRules) {
+            $rules->handle($email);
+        }
     }
 
     protected function wanted(Email $email): bool

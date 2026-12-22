@@ -131,7 +131,7 @@ class AssistantTools
             ],
             [
                 'name' => 'create_rule',
-                'description' => 'Adds a rule that acts on mail as it arrives. field: from, to or subject. operator: contains, is (exact address or subject) or domain (sender or recipient domain; not for subject). action: file (into folder, which then needs account_id), archive, star or mark_read. apply_to_existing_mail also runs it over the mail already there. Needs the user\'s approval.',
+                'description' => 'Adds a rule that acts on mail as it arrives. field: from, to, subject or label (what smart labels say a message is: needs_reply, fyi, receipt or newsletter; operator must be is, and it only acts on accounts with smart labels switched on). operator: contains, is (exact address or subject) or domain (sender or recipient domain; not for subject). action: file (into folder, which then needs account_id), archive, star or mark_read. apply_to_existing_mail also runs it over the mail already there. Needs the user\'s approval.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'field' => ['type' => 'string', 'enum' => MailRule::FIELDS],
                     'operator' => ['type' => 'string', 'enum' => MailRule::OPERATORS],
@@ -463,9 +463,9 @@ class AssistantTools
 
     public function ruleSentence(MailRule $rule): string
     {
-        $field = ['from' => 'the sender', 'to' => 'a recipient', 'subject' => 'the subject'][$rule->field] ?? $rule->field;
+        $field = ['from' => 'the sender', 'to' => 'a recipient', 'subject' => 'the subject', 'label' => 'the label'][$rule->field] ?? $rule->field;
         $match = match ($rule->operator) {
-            MailRule::IS => "is “{$rule->value}”",
+            MailRule::IS => "is “{$rule->valueTitle()}”",
             MailRule::DOMAIN => "is at {$rule->value}",
             default => "contains “{$rule->value}”",
         };

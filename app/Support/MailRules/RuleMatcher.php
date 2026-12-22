@@ -70,6 +70,7 @@ final class RuleMatcher
             MailRule::FROM => self::matchesSender($rule->operator, $pattern, $facts),
             MailRule::TO => self::matchesRecipients($rule->operator, $pattern, $facts->recipients),
             MailRule::SUBJECT => self::matchesSubject($rule->operator, $pattern, $facts->subject),
+            MailRule::LABEL => $rule->operator === MailRule::IS && $facts->label?->value === $pattern,
             default => false,
         };
     }
