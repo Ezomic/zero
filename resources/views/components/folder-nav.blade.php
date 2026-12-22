@@ -87,7 +87,7 @@
             'account' => $account,
             'folders' => $account->folders
                 ->reject(fn ($folder) => in_array($folder->local_name, ['INBOX', 'SENT', 'DRAFTS', 'TRASH'], true))
-                ->sortBy(fn ($folder) => mb_strtolower($folder->local_name))
+                ->sortBy(fn ($folder) => mb_strtolower(MailFolder::listedPath($folder->local_name)))
                 ->values(),
         ])
         ->filter(fn ($group) => $group['folders']->isNotEmpty())
@@ -178,7 +178,7 @@
                 @foreach ($group['folders'] as $folder)
                     @php
                         $label = MailFolder::displayName($folder->local_name);
-                        $depth = min(substr_count($folder->local_name, '/'), 2);
+                        $depth = min(substr_count(MailFolder::listedPath($folder->local_name), '/'), 2);
                         // Spam is a folder like any other, but its unread mail
                         // is not mail waiting for you, so it gets no badge.
                         $unread = MailScope::countsTowardUnread($folder->local_name)
