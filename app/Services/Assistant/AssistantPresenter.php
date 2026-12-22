@@ -103,6 +103,7 @@ class AssistantPresenter
             'list_accounts' => 'Looked up your accounts',
             'list_folders' => 'Looked at your folders',
             'search_mail' => $terms !== '' ? "Searched mail for {$terms}" : 'Searched your mail',
+            'count_by_sender' => $terms !== '' ? "Counted senders in {$terms}" : 'Counted your senders',
             'read_thread' => 'Read a conversation',
             'list_rules' => 'Looked at your rules',
             default => 'Used '.$tool,
