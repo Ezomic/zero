@@ -55,7 +55,9 @@ self.addEventListener('fetch', (event) => {
         event.respondWith(
             fetch(request)
                 .then((res) => {
-                    if (res.ok && url.origin === self.location.origin) {
+                    // no-store: a sign-in this device was told not to keep.
+                    const keep = ! (res.headers.get('Cache-Control') ?? '').includes('no-store');
+                    if (res.ok && keep && url.origin === self.location.origin) {
                         const clone = res.clone();
                         caches.open(PAGES).then((c) => c.put(request, clone));
                     }

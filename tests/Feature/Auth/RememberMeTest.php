@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
+use App\Support\BriefSignIn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
@@ -40,7 +41,7 @@ class RememberMeTest extends TestCase
         Socialite::shouldReceive('driver')->with('thijssensoftware')->andReturn($provider);
 
         $name = Auth::guard('web')->getRecallerName();
-        $cookie = $this->get(route('sso.callback'))->assertRedirect('/')->getCookie($name, decrypt: false);
+        $cookie = $this->withSession([BriefSignIn::KEEP_CHOICE => true])->get(route('sso.callback'))->assertRedirect('/')->getCookie($name, decrypt: false);
 
         $this->assertNotNull($cookie);
 

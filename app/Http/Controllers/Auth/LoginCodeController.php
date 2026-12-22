@@ -6,6 +6,7 @@ use App\Actions\Auth\SendLoginCode;
 use App\Actions\Auth\VerifyLoginCode;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\BriefSignIn;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,8 @@ class LoginCodeController extends Controller
         if ($user) {
             $sendLoginCode->handle($user);
         }
+
+        $request->session()->put(BriefSignIn::KEEP_CHOICE, $request->boolean('keep'));
 
         return redirect()->route('login.code.challenge')
             ->withInput(['email' => $email])
@@ -50,7 +53,7 @@ class LoginCodeController extends Controller
         $user = User::where('email', $request->string('email')->toString())->first();
 
         if ($user && $verifyLoginCode->handle($user, $request->string('code')->toString())) {
-            Auth::login($user);
+            Auth::login($user, remember: $request->session()->pull(BriefSignIn::KEEP_CHOICE) === true);
             $request->session()->regenerate();
 
             return redirect()->intended(route('inbox.index', absolute: false));

@@ -2,9 +2,15 @@
 
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\DevLoginController;
+use App\Http\Controllers\Auth\IdSignInController;
 use App\Http\Controllers\Auth\LoginCodeController;
 use App\Http\Controllers\Auth\SecurityConfirmationController;
 use Illuminate\Support\Facades\Route;
+
+// The same addresses and names as the ID package's own routes, which these
+// replace: app routes are registered after a package's.
+Route::get('auth/sso/redirect', [IdSignInController::class, 'redirect'])->name('sso.redirect');
+Route::get('auth/sso/callback', [IdSignInController::class, 'callback'])->name('sso.callback');
 
 Route::middleware('guest')->group(function () {
     Route::get('login', [AuthenticatedSessionController::class, 'create'])

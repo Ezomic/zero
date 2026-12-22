@@ -290,6 +290,9 @@ svg{ display:block; flex-shrink:0; }
 .checkline{ display:flex; align-items:center; gap:7px; color:var(--text-dim); }
 .checkline input{ accent-color:var(--accent); }
 .login-card .btn.primary{ width:100%; justify-content:center; padding:11px; font-size:14px; }
+.keep-signed-in{ display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:var(--text-dim); cursor:pointer; }
+.keep-signed-in input{ accent-color:var(--accent); }
+.keep-signed-in-hint{ margin:6px 0 16px; font-size:12px; line-height:1.5; color:var(--text-faint); }
 .login-divider{ display:flex; align-items:center; gap:10px; color:var(--text-faint); font-size:11px; margin:20px 0 14px; }
 .login-divider::before, .login-divider::after{ content:''; flex:1; height:1px; background:var(--border); }
 .login-dev{ text-align:center; font-size:12.5px; color:var(--text-faint); }

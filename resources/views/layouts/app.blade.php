@@ -158,7 +158,11 @@
 
                 function poll() {
                     fetch('{{ route('inbox.unreadCount') }}', { headers: { 'Accept': 'application/json' } })
-                        .then((r) => r.json())
+                        .then((r) => {
+                            // Signed out: take the mail off the screen.
+                            if (r.status === 401) window.location.replace('{{ route('login') }}');
+                            return r.json();
+                        })
                         .then((data) => updateBadge(data.unread ?? 0))
                         .catch(() => {});
                 }
