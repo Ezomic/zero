@@ -27,7 +27,7 @@
                 <button type="button" class="icon-btn" id="lpThemeToggle" aria-label="Toggle theme">
                     <svg class="ic" id="lpThemeIcon"><use href="#i-moon"/></svg>
                 </button>
-                <a href="{{ route('login') }}" class="btn primary sm">Sign in</a>
+                <a href="{{ route('login') }}" class="btn primary sm">Log in</a>
             </div>
         </header>
 
@@ -39,7 +39,7 @@
                     <p class="lp-lede">Zero pulls Gmail, Outlook and any IMAP mailbox &mdash; folders and all &mdash; into a single fast inbox. Self-hosted, synced across your devices, your data stays yours.</p>
                     <div class="lp-cta">
                         <a href="{{ route('login') }}" class="btn primary lg">Get started</a>
-                        <a href="{{ route('login') }}" class="btn lg">Sign in</a>
+                        <a href="{{ route('login') }}" class="btn lg">Log in</a>
                     </div>
                     <div class="lp-trust">
                         <span><b>Gmail</b> &middot; <b>Outlook</b> &middot; <b>IMAP / SMTP</b></span>
@@ -98,7 +98,7 @@
             <span style="display:flex; gap:18px;">
                 <a href="{{ route('privacy') }}">Privacy policy</a>
                 <a href="{{ route('terms') }}">Terms of service</a>
-                <a href="{{ route('login') }}">Sign in</a>
+                <a href="{{ route('login') }}">Log in</a>
             </span>
         </footer>
     </div>

@@ -7,7 +7,7 @@
         <div class="page-head"><h1>Security</h1></div>
 
         <p style="color:var(--text-dim); font-size:13px; margin:0 0 20px;">
-            Sign in with a passkey instead of a password — fingerprint, face, or device PIN.
+            Log in with a passkey instead of a password — fingerprint, face, or device PIN.
         </p>
 
         <div id="passkey-error" class="flash error" style="display:none;"></div>

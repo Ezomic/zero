@@ -37,7 +37,7 @@ class EndBriefSignIn
             Auth::guard('web')->logoutCurrentDevice();
             $session->invalidate();
             $session->regenerateToken();
-            $session->flash('status', 'You were signed out after '.BriefSignIn::limit().' without activity.');
+            $session->flash('status', 'You were logged out after '.BriefSignIn::limit().' without activity.');
 
             return $request->expectsJson()
                 ? response()->json(['message' => 'Unauthenticated.'], Response::HTTP_UNAUTHORIZED)

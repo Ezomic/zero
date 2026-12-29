@@ -6,15 +6,15 @@
 
     <label class="keep-signed-in">
         <input type="checkbox" id="keep-signed-in" aria-describedby="keep-signed-in-hint">
-        {{ __('Keep me signed in') }}
+        {{ __('Keep me logged in') }}
     </label>
     <p id="keep-signed-in-hint" class="keep-signed-in-hint">
-        Leave this off on a shared computer: you're signed out after {{ $signedOutAfter }} without activity.
-        Use a login code there, because Thijssensoftware itself stays signed in.
+        Leave this off on a shared computer: you're logged out after {{ $signedOutAfter }} without activity.
+        Use a login code there, because Thijssensoftware itself stays logged in.
     </p>
 
     <a id="sso-login" href="{{ route('sso.redirect') }}" class="btn primary" style="display:block; width:100%; text-align:center; text-decoration:none; box-sizing:border-box;">
-        {{ __('Sign in with Thijssensoftware') }}
+        {{ __('Log in with Thijssensoftware') }}
     </a>
 
     <div class="login-divider">or</div>
@@ -22,7 +22,7 @@
     <div id="passkey-error" class="field-error" style="display:none; margin-bottom:14px;"></div>
 
     <button type="button" id="passkey-login-btn" class="btn primary" style="width:100%;">
-        {{ __('Sign in with passkey') }}
+        {{ __('Log in with passkey') }}
     </button>
     <p id="passkey-unsupported" style="display:none; text-align:center; font-size:12px; color:var(--text-faint); margin-top:10px;">
         Your browser doesn't support passkeys — use a login code instead.
@@ -112,7 +112,7 @@
                     const { redirect } = await loginRes.json();
                     window.location = redirect || '{{ route('inbox.index') }}';
                 } catch (error) {
-                    errorEl.textContent = 'Passkey sign-in failed. Please try again or use a login code.';
+                    errorEl.textContent = 'Logging in with your passkey failed. Please try again or use a login code.';
                     errorEl.style.display = 'block';
                 }
             });
