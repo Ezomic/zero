@@ -109,4 +109,23 @@ class RailSectionsTest extends TestCase
         $this->assertStringContainsString('open: true ||', $trash);
         $this->assertMatchesRegularExpression('/class="nav-item active">\s*<svg class="ic"><use href="#i-trash"/', $trash);
     }
+
+    public function test_a_phone_gets_a_button_that_opens_the_rail(): void
+    {
+        $html = $this->actingAs($this->user)->get(route('inbox.index'))->assertOk()->getContent();
+
+        $this->assertMatchesRegularExpression('/<button[^>]*rail-toggle[^>]*aria-controls="folder-rail"/s', $html);
+        $this->assertStringContainsString('id="folder-rail"', $html);
+        $this->assertStringContainsString('railOpen: false', $html);
+    }
+
+    public function test_the_rail_starts_open_when_a_new_folder_was_refused(): void
+    {
+        $this->actingAs($this->user)
+            ->from(route('inbox.index', ['account' => $this->work->id]))
+            ->followingRedirects()
+            ->post(route('folders.store', $this->work), ['name' => ''])
+            ->assertOk()
+            ->assertSee('railOpen: true', false);
+    }
 }

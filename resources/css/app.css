@@ -590,6 +590,7 @@ svg{ display:block; flex-shrink:0; }
 /* Mobile-only chrome is hidden on desktop; the media query below reveals it. */
 .bottom-nav{ display:none; }
 .rp-back{ display:none; }
+.rail-toggle, .rail-backdrop, .rail-head{ display:none; }
 
 /* Narrower desktops: drop the reading column, let it open over the list. */
 @media (max-width:1080px){
@@ -619,13 +620,24 @@ svg{ display:block; flex-shrink:0; }
   .bn-fab svg{ background:linear-gradient(135deg,var(--accent),var(--accent-2)); color:#fff;
     width:34px; height:34px; padding:8px; border-radius:12px; box-shadow:0 4px 12px -4px var(--accent); margin-top:-14px; }
 
-  /* Inbox: single column. Rail collapses into an expandable header row;
+  /* Inbox: single column. The rail is a drawer behind the Folders button;
      the list is the default view, the reading card replaces it when open. */
   .inbox-shell{ padding:12px 12px 12px; }
   .inbox-toolbar{ flex-wrap:wrap; }
-  .inbox-search{ max-width:none; }
+  /* Folders and search share the first row; the accounts and Sync the second. */
+  .inbox-toolbar .inbox-search{ flex:1 1 calc(100% - 120px); max-width:none; min-width:0; }
+  .account-pills{ flex:1 1 160px; }
   .inbox-grid, .inbox-grid.has-open-thread{ grid-template-columns:1fr; }
+  .rail-toggle{ display:inline-flex; }
+  .rail-backdrop{ display:block; position:fixed; inset:0; z-index:69; background:rgba(0,0,0,.5); }
   .inbox-grid .rail-pane{ display:none; }
+  .inbox-grid .rail-pane.open{ display:flex; position:fixed; top:0; left:0; bottom:0; z-index:70; width:min(320px, 86vw);
+    border-radius:0 18px 18px 0; border-width:0 1px 0 0;
+    padding:calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)); }
+  .rail-head{ display:flex; align-items:center; justify-content:space-between; padding:0 0 8px 10px; }
+  .rail-head h2{ margin:0; font-size:15.5px; }
+  .rail-pane .rail-scroll{ overscroll-behavior:contain; }
+  .rail-pane .nav-item, .rail-pane .folder-item{ min-height:42px; }
   .inbox-grid .reading-pane{ display:none; }
   .inbox-grid.has-open-thread .list-pane{ display:none; }
   .inbox-grid.has-open-thread .reading-pane{ display:flex; }
