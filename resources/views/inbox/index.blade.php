@@ -3,8 +3,15 @@
 @section('title', 'Inbox')
 
 @section('content')
-    <div class="inbox-shell">
+    {{-- On a phone the rail is a drawer behind the Folders button. It opens by
+         itself when a new folder was refused, so the reason is in view. --}}
+    <div class="inbox-shell" x-data="{ railOpen: {{ $errors->has('name') ? 'true' : 'false' }} }"
+         x-on:keydown.escape.window="railOpen = false">
         <div class="inbox-toolbar">
+            <button type="button" class="btn sm rail-toggle" aria-controls="folder-rail"
+                    :aria-expanded="railOpen" x-on:click="railOpen = true; $nextTick(() => $refs.railClose.focus())">
+                <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h6l2 2h10v9H3z"/></svg>Folders
+            </button>
             <form method="GET" action="{{ route('inbox.index') }}" class="inbox-search">
                 <svg class="ic-sm"><use href="#i-search"/></svg>
                 <input type="text" name="q" value="{{ request('q') }}" placeholder="Search all mail&hellip;">
@@ -63,7 +70,15 @@
         </div>
 
         <div class="inbox-grid {{ $openThread ? 'has-open-thread' : '' }}">
-            <div class="pane rail-pane">
+            <div class="rail-backdrop" x-show="railOpen" x-cloak x-on:click="railOpen = false"></div>
+            <div class="pane rail-pane" id="folder-rail" :class="railOpen && 'open'"
+                 x-on:click="if ($event.target.closest('a')) railOpen = false">
+                <div class="rail-head">
+                    <h2>Folders</h2>
+                    <button type="button" class="icon-btn" x-ref="railClose" aria-label="Close folders" x-on:click="railOpen = false">
+                        <svg class="ic"><use href="#i-x"/></svg>
+                    </button>
+                </div>
                 @include('components.folder-nav')
             </div>
 
