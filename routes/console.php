@@ -14,6 +14,11 @@ Artisan::command('inspire', function () {
 // See ImapSyncService for the full sync strategy description.
 Schedule::command('mail:sync')->everyFiveMinutes()->withoutOverlapping();
 
+// Outlook has no IMAP IDLE, so checking often is what makes new mail show up
+// soon. A run takes about 5 seconds and some 60 small requests, far below
+// Microsoft's limit of 10,000 per 10 minutes for a mailbox.
+Schedule::command('mail:sync --provider=outlook')->everyMinute()->withoutOverlapping();
+
 // Safety net for mirror-backs. They are normally drained by the job queued
 // alongside the action; this picks up anything left behind by a drain that was
 // dropped as a duplicate or killed mid-run, so a pending action can never sit

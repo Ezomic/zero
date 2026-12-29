@@ -106,7 +106,8 @@ Gmail/Outlook or add a custom IMAP/SMTP mailbox.
 ## 6. Keep mailboxes syncing
 
 The scheduler dispatches `mail:sync` every 5 minutes, which queues a sync job
-per active account. Both the scheduler and the queue worker must be running.
+per active account, and every minute for Outlook accounts, which have no live
+listener. Both the scheduler and the queue worker must be running.
 
 ### macOS (local dev) — launchd
 
