@@ -182,6 +182,9 @@ svg{ display:block; flex-shrink:0; }
 .inbox-search{ flex:1; max-width:520px; display:flex; align-items:center; gap:10px; background:var(--bg-1);
   border:1px solid var(--border); border-radius:12px; padding:9px 13px; color:var(--text-faint); box-shadow:var(--shadow-sm); }
 .inbox-search input{ border:none; background:none; outline:none; color:var(--text); flex:1; font:inherit; font-size:13px; min-width:0; }
+.inbox-search .search-here{ display:flex; align-items:center; gap:6px; flex-shrink:0; font-size:12px; color:var(--text-dim); cursor:pointer; white-space:nowrap; }
+.inbox-search .search-here input{ flex:none; margin:0; accent-color:var(--accent); }
+.inbox-search .search-here span{ max-width:130px; overflow:hidden; text-overflow:ellipsis; }
 .inbox-toolbar .tb-account{ padding:9px 12px; border-radius:12px; border:1px solid var(--border); background:var(--bg-1);
   color:var(--text); font-size:12.5px; font-weight:600; box-shadow:var(--shadow-sm); cursor:pointer; }
 .account-pills{ display:flex; gap:8px; flex:0 1 auto; min-width:0; overflow-x:auto; scrollbar-width:none; }
@@ -339,6 +342,9 @@ svg{ display:block; flex-shrink:0; }
 .label-newsletter{ --label:var(--warning); --label-soft:var(--warning-soft); }
 .label-dot{ width:8px; height:8px; margin:0 5px; border-radius:50%; background:var(--label, var(--text-faint)); flex-shrink:0; }
 .trow-account{ font-size:11.5px; color:var(--text-faint); margin-top:3px; display:flex; align-items:center; gap:5px; }
+#empty-state a{ color:var(--accent-text); text-decoration:underline; }
+.trow-account-name{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.trow-folder{ flex-shrink:0; max-width:50%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:var(--bg-3); color:var(--text-dim); font-weight:700; font-size:10.5px; padding:1px 7px; border-radius:20px; }
 
 /* focused row (keyboard nav) */
 .email-row.focused{ box-shadow:inset 3px 0 0 var(--accent); background:var(--accent-soft); }
@@ -626,6 +632,7 @@ svg{ display:block; flex-shrink:0; }
   .inbox-toolbar{ flex-wrap:wrap; }
   /* Folders and search share the first row; the accounts and Sync the second. */
   .inbox-toolbar .inbox-search{ flex:1 1 calc(100% - 120px); max-width:none; min-width:0; }
+  .inbox-search .search-here span{ max-width:76px; }
   .account-pills{ flex:1 1 160px; }
   .inbox-grid, .inbox-grid.has-open-thread{ grid-template-columns:1fr; }
   .rail-toggle{ display:inline-flex; }

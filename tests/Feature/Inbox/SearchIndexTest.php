@@ -129,4 +129,31 @@ class SearchIndexTest extends TestCase
         $this->assertSame(1, $this->hitsFor('"zeppelin"*'));
         $this->assertSame(1, $this->hitsFor('"mooring"*'));
     }
+
+    public function test_the_senders_name_is_indexed(): void
+    {
+        $this->email(['subject' => 'Hello', 'from_address' => 'ap@example.org', 'from_name' => 'Zeppelin Works']);
+
+        $this->assertSame(1, $this->hitsFor('"zeppelin"*'));
+    }
+
+    /**
+     * On received mail the recipient is the user, so indexing it would make
+     * their own name or domain match everything.
+     */
+    public function test_recipients_are_indexed_on_sent_mail_only(): void
+    {
+        $to = ['to_addresses' => ['Renée Zeppelin <renee@example.org>'], 'cc_addresses' => ['mooring@example.org']];
+
+        $this->email(['folder' => 'INBOX', ...$to]);
+        $this->assertSame(0, $this->hitsFor('"zeppelin"*'));
+
+        $sent = $this->email(['folder' => 'SENT', ...$to]);
+        $this->assertSame(1, $this->hitsFor('"zeppelin"*'));
+        $this->assertSame(1, $this->hitsFor('"mooring"*'));
+        $this->assertSame(1, $this->hitsFor('"renée"*'));
+
+        $sent->update(['folder' => 'TRASH']);
+        $this->assertSame(0, $this->hitsFor('"zeppelin"*'));
+    }
 }

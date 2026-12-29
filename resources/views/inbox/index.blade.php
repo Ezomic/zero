@@ -12,12 +12,25 @@
                     :aria-expanded="railOpen" x-on:click="railOpen = true; $nextTick(() => $refs.railClose.focus())">
                 <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h6l2 2h10v9H3z"/></svg>Folders
             </button>
+            @php
+                $searchedAccount = $selectedAccountId ? $accounts->firstWhere('id', $selectedAccountId) : null;
+                $listName = match (true) { $showUnread => 'Unread', $showStarred => 'Starred', $showArchived => 'Archived', $showLabel !== null => $showLabel->title(), default => \App\Models\MailFolder::displayName($folder) };
+                $searchPlaceholder = $searchedAccount ? 'Search '.($searchedAccount->display_name ?: $searchedAccount->email_address) : 'Search all mail';
+            @endphp
+            {{-- Searches every folder of the selected account, or of all
+                 accounts. The list the search starts from goes along, so it
+                 can still be narrowed to that list afterwards. --}}
             <form method="GET" action="{{ route('inbox.index') }}" class="inbox-search">
                 <svg class="ic-sm"><use href="#i-search"/></svg>
-                <input type="text" name="q" value="{{ request('q') }}" placeholder="Search all mail&hellip;">
-                @if ($selectedAccountId)<input type="hidden" name="account" value="{{ $selectedAccountId }}">@endif
-                @if ($showArchived)<input type="hidden" name="archived" value="1">@endif
-                @if ($showLabel)<input type="hidden" name="label" value="{{ $showLabel->value }}">@endif
+                <input type="text" name="q" value="{{ request('q') }}" placeholder="{{ $searchPlaceholder }}&hellip;" aria-label="{{ $searchPlaceholder }}">
+                @foreach (\Illuminate\Support\Arr::except($scopeParams, ['q', 'in']) as $name => $value)
+                    <input type="hidden" name="{{ $name }}" value="{{ $value }}">
+                @endforeach
+                <label class="search-here" title="Search only in {{ $listName }}">
+                    <input type="checkbox" name="in" value="{{ \App\Support\MailScope::IN_HERE }}" @checked(request()->filled('q') && ! $everywhere)
+                           autocomplete="off" x-on:change="if ($el.form.elements.q.value.trim()) $el.form.requestSubmit()">
+                    <span>Only {{ $listName }}</span>
+                </label>
             </form>
             {{-- Only offered once there is a query to save, since the scope on
                  its own is already a folder in the rail (ZERO-120). --}}
@@ -27,10 +40,12 @@
                     @csrf
                     <input type="hidden" name="query" value="{{ request('q') }}">
                     @if ($selectedAccountId)<input type="hidden" name="account" value="{{ $selectedAccountId }}">@endif
-                    @if (! $showArchived && ! $showStarred && ! $showLabel)<input type="hidden" name="folder" value="{{ $folder }}">@endif
-                    @if ($showArchived)<input type="hidden" name="archived" value="1">@endif
-                    @if ($showStarred)<input type="hidden" name="starred" value="1">@endif
-                    @if ($showLabel)<input type="hidden" name="label" value="{{ $showLabel->value }}">@endif
+                    @unless ($everywhere)
+                        @if (! $showArchived && ! $showStarred && ! $showLabel)<input type="hidden" name="folder" value="{{ $folder }}">@endif
+                        @if ($showArchived)<input type="hidden" name="archived" value="1">@endif
+                        @if ($showStarred)<input type="hidden" name="starred" value="1">@endif
+                        @if ($showLabel)<input type="hidden" name="label" value="{{ $showLabel->value }}">@endif
+                    @endunless
                     <input type="text" name="name" x-ref="name" x-show="naming" x-cloak maxlength="60"
                            placeholder="Name this search&hellip;" aria-label="Name for this saved search"
                            value="{{ Str::limit(request('q'), 55, '') }}">
@@ -48,7 +63,7 @@
                         $isSelected = $selectedAccountId === $acc->id;
                         $unread = $accountUnread[$acc->id] ?? 0;
                     @endphp
-                    <a href="{{ route('inbox.index', array_filter(['account' => $isSelected ? null : $acc->id, 'archived' => $showArchived ? 1 : null, 'label' => $showLabel?->value])) }}"
+                    <a href="{{ route('inbox.index', array_filter(['account' => $isSelected ? null : $acc->id, 'archived' => $showArchived ? 1 : null, 'label' => $showLabel?->value, 'q' => request('q')])) }}"
                        class="account-pill {{ $isSelected ? 'active' : '' }}"
                        @if ($isSelected) aria-current="page" @endif
                        title="{{ $acc->email_address }}{{ $unread ? ' · '.$unread.' unread' : '' }}{{ $isSelected ? ' · click again for all accounts' : '' }}">
@@ -86,13 +101,16 @@
                 @php $selectedAccount = $selectedAccountId ? $accounts->firstWhere('id', $selectedAccountId) : null; @endphp
                 <div class="pane-head">
                     <div>
-                        <h2>{{ match (true) { $showUnread => 'Unread', $showStarred => 'Starred', $showArchived => 'Archived', $showLabel !== null => $showLabel->title(), default => \App\Models\MailFolder::displayName($folder) } }}</h2>
+                        <h2>{{ $everywhere ? 'Search results' : $listName }}</h2>
                         <div class="sub">
                             {{ $emails->total() }} {{ Str::plural('conversation', $emails->total()) }}
                             @if ($selectedAccount)
                                 · <span style="color:{{ $selectedAccount->color }}">●</span> {{ $selectedAccount->email_address }}
                             @else
                                 · all accounts
+                            @endif
+                            @if ($everywhere)
+                                · without Spam and Trash
                             @endif
                         </div>
                     </div>
@@ -109,7 +127,7 @@
                     <div class="toolbar">
                         <input type="checkbox" id="select-all" title="Select every conversation in this list" autocomplete="off">
                         <div class="sep"></div>
-                        @unless ($showArchived)
+                        @unless ($showArchived && ! $everywhere)
                             <button type="submit" name="action" value="archive" class="icon-btn" title="Archive"><svg class="ic-sm"><use href="#i-archive"/></svg></button>
                         @else
                             <button type="submit" name="action" value="unarchive" class="icon-btn" title="Move to inbox"><svg class="ic-sm"><use href="#i-archive"/></svg></button>
@@ -123,9 +141,18 @@
 
                 <div id="email-list" class="thread-list" data-newest-id="{{ $newestId }}" @if ($pollParams !== null) data-poll-params="{{ json_encode((object) $pollParams) }}" @endif>
                     @forelse ($emails as $email)
-                        @include('inbox._email_row', ['email' => $email, 'threadCounts' => $threadCounts, 'openEmailId' => $openThread['email']->id ?? null])
+                        @include('inbox._email_row', ['email' => $email, 'threadCounts' => $threadCounts, 'openEmailId' => $openThread['email']->id ?? null, 'showFolder' => $everywhere])
                     @empty
-                        <p class="empty-hint" id="empty-state">No emails yet. Connect an account and click "Sync".</p>
+                        <p class="empty-hint" id="empty-state">
+                            @if (! request()->filled('q'))
+                                No emails yet. Connect an account and click "Sync".
+                            @elseif ($everywhere)
+                                Nothing found for "{{ request('q') }}".
+                            @else
+                                Nothing found for "{{ request('q') }}" in {{ $listName }}.
+                                <a href="{{ route('inbox.index', \Illuminate\Support\Arr::except($scopeParams, 'in')) }}">Search all folders</a>
+                            @endif
+                        </p>
                     @endforelse
                     @if ($emails->hasMorePages())
                         <a id="load-more" class="load-more" href="{{ $emails->nextPageUrl() }}">Load more</a>

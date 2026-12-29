@@ -55,7 +55,7 @@ class SavedSearchTest extends TestCase
     public function test_it_saves_the_query_with_its_scope(): void
     {
         $this->save(['account' => $this->account->id, 'folder' => 'SENT'])
-            ->assertRedirect(route('inbox.index', ['q' => 'invoice', 'account' => $this->account->id, 'folder' => 'SENT']));
+            ->assertRedirect(route('inbox.index', ['q' => 'invoice', 'account' => $this->account->id, 'folder' => 'SENT', 'in' => 'here']));
 
         $this->assertDatabaseHas('saved_searches', [
             'user_id' => $this->user->id,
@@ -230,7 +230,7 @@ class SavedSearchTest extends TestCase
         // The folder no longer exists on any account, so the scope falls back
         // to INBOX rather than filtering on a name nothing carries.
         $this->actingAs($this->user)
-            ->get(route('inbox.index', ['q' => 'invoice', 'folder' => 'Archive/2019']))
+            ->get(route('inbox.index', ['q' => 'invoice', 'folder' => 'Archive/2019', 'in' => 'here']))
             ->assertOk()
             ->assertSee('Invoice one');
     }

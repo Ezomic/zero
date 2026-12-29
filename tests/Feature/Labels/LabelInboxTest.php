@@ -188,10 +188,10 @@ class LabelInboxTest extends TestCase
         $this->labelled('fyi', ['subject' => 'Boiler manual']);
 
         $this->post(route('savedSearches.store'), ['name' => 'Boiler', 'query' => 'boiler', 'label' => 'receipt'])
-            ->assertRedirect(route('inbox.index', ['q' => 'boiler', 'label' => 'receipt']));
+            ->assertRedirect(route('inbox.index', ['q' => 'boiler', 'label' => 'receipt', 'in' => 'here']));
 
         $this->assertSame(MailLabel::Receipt, SavedSearch::sole()->label);
-        $this->assertSame([$match->id], $this->get(route('inbox.index', ['q' => 'boiler', 'label' => 'receipt']))->viewData('emails')->pluck('id')->all());
+        $this->assertSame([$match->id], $this->get(route('inbox.index', ['q' => 'boiler', 'label' => 'receipt', 'in' => 'here']))->viewData('emails')->pluck('id')->all());
         $this->get(route('savedSearches.index'))->assertOk()->assertSee('Receipt');
     }
 

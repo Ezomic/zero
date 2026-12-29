@@ -70,8 +70,10 @@ class Email extends Model
     ];
 
     protected $casts = [
-        'to_addresses' => 'array',
-        'cc_addresses' => 'array',
+        // Unescaped, because search indexes the stored text: "Ren\u00e9e" is
+        // not a word anyone looks for.
+        'to_addresses' => 'json:unicode',
+        'cc_addresses' => 'json:unicode',
         'is_read' => 'boolean',
         'is_starred' => 'boolean',
         'is_archived' => 'boolean',
