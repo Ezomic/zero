@@ -26,12 +26,21 @@ class BuildScopedEmailQuery
     {
         $base = Email::query()
             ->whereIn('mail_account_id', $user->mailAccounts()->select('id'))
-            ->where('is_deleted', false)
-            // A conversation put off until later is out of every list except
-            // the Snoozed view, which asks for it by name (ZERO-114).
-            ->notSnoozed();
+            ->where('is_deleted', false);
 
-        if ($scope->starred) {
+        if (! $scope->everywhere) {
+            // A conversation put off until later is out of every list except
+            // the Snoozed view, which asks for it by name (ZERO-114). A search
+            // of all mail does find it: it is looking for it by name too.
+            $base->notSnoozed();
+        }
+
+        if ($scope->everywhere) {
+            // Every folder and archived mail, except what was thrown away or
+            // is spam. Those can still be searched from the folder itself.
+            $base->where('folder', '!=', 'TRASH');
+            $this->withoutSpam($base);
+        } elseif ($scope->starred) {
             // Starred cuts across folders the way archived does, so it does
             // not narrow to one (ZERO-113).
             $base->where('is_starred', true);
@@ -46,15 +55,8 @@ class BuildScopedEmailQuery
             // mail or spam (see MailScope::countsTowardUnread()).
             $base->where('is_read', false)
                 ->where('is_archived', false)
-                ->whereNotIn('folder', MailScope::NOT_UNREAD_FOLDERS)
-                ->whereNot(function (Builder $query): void {
-                    foreach (MailScope::SPAM_FOLDER_NAMES as $name) {
-                        // Case-insensitive on every driver: LIKE on SQLite,
-                        // ILIKE on PostgreSQL, whose LIKE is case-sensitive.
-                        $query->orWhereLike('folder', $name, caseSensitive: false)
-                            ->orWhereLike('folder', "%/{$name}", caseSensitive: false);
-                    }
-                });
+                ->whereNotIn('folder', MailScope::NOT_UNREAD_FOLDERS);
+            $this->withoutSpam($base);
         } elseif ($scope->archived) {
             $base->where('is_archived', true);
         } else {
@@ -76,10 +78,23 @@ class BuildScopedEmailQuery
         return $base;
     }
 
+    /** @param  Builder<Email>  $base */
+    protected function withoutSpam(Builder $base): void
+    {
+        $base->whereNot(function (Builder $query): void {
+            foreach (MailScope::SPAM_FOLDER_NAMES as $name) {
+                // Case-insensitive on every driver: LIKE on SQLite,
+                // ILIKE on PostgreSQL, whose LIKE is case-sensitive.
+                $query->orWhereLike('folder', $name, caseSensitive: false)
+                    ->orWhereLike('folder', "%/{$name}", caseSensitive: false);
+            }
+        });
+    }
+
     /**
      * The same question on both drivers: every whitespace-separated term must
-     * appear, as a word or the start of one, in the subject, the sender or the
-     * body, regardless of case or accents. SQLite answers it from emails_fts,
+     * appear, as a word or the start of one, in the subject, the sender's name
+     * or address, the body or, on mail the user sent, the recipients, regardless of case or accents. SQLite answers it from emails_fts,
      * PostgreSQL from the generated emails.search_vector column (ZERO-149).
      * Either falls back to a case-insensitive substring match when the index
      * cannot take the query.
@@ -115,6 +130,12 @@ class BuildScopedEmailQuery
         $base->where(function (Builder $query) use ($q): void {
             $query->whereLike('subject', "%{$q}%", caseSensitive: false)
                 ->orWhereLike('from_address', "%{$q}%", caseSensitive: false)
+                ->orWhereLike('from_name', "%{$q}%", caseSensitive: false)
+                ->orWhere(fn (Builder $sent) => $sent
+                    ->whereIn('folder', ['SENT', 'DRAFTS'])
+                    ->where(fn (Builder $to) => $to
+                        ->whereLike('to_addresses', "%{$q}%", caseSensitive: false)
+                        ->orWhereLike('cc_addresses', "%{$q}%", caseSensitive: false)))
                 ->orWhereLike('body_text', "%{$q}%", caseSensitive: false);
         });
     }

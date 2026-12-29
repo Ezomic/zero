@@ -16,7 +16,9 @@
     $scopedIds = $selectedAccount ? [$selectedAccount->id] : $navAccounts->pluck('id')->all();
     $withAccount = fn (array $params = []): array => array_filter([...$params, 'account' => $selectedAccount?->id]);
 
-    $onList = request()->routeIs('inbox.index');
+    // A search of all mail is not in any one of these lists.
+    $onIndex = request()->routeIs('inbox.index');
+    $onList = $onIndex && ! MailScope::searchesEverywhere(request());
     $selectedFolder = request()->get('folder', 'INBOX');
     $activeLabel = $onList ? MailScope::labelFrom(request()) : null;
     $isPlainFolder = $onList && ! request()->boolean('archived') && ! request()->boolean('starred') && ! request()->boolean('unread') && $activeLabel === null;
@@ -76,7 +78,7 @@
     // search per saved view on every render (ZERO-120).
     $savedSearches = $navUser->savedSearches;
     $savedCounts = app(SavedSearchCounts::class)->forUser($navUser, $savedSearches);
-    $activeSavedId = $onList
+    $activeSavedId = $onIndex
         ? $savedSearches->first(fn ($s) => MailScope::fromSavedSearch($s)->matchesRequest(request()))?->id
         : null;
 

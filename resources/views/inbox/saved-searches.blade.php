@@ -42,7 +42,8 @@
                                     all accounts
                                 @endif
                                 &middot;
-                                @if ($saved->starred) starred
+                                @if ($scope->everywhere) all folders
+                                @elseif ($saved->starred) starred
                                 @elseif ($saved->archived) archived
                                 @elseif ($saved->label) {{ $saved->label->title() }}
                                 @else {{ \App\Models\MailFolder::displayName($saved->folder ?: 'INBOX') }}

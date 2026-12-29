@@ -11,7 +11,7 @@ what is specific to zero.
   the `zero_search` text search configuration (`simple` plus `unaccent`). On SQLite it
   uses `emails_fts`. Both answer the same query the same way
   (`tests/Feature/Inbox/SearchPortabilityTest.php`). The column is computed as rows are
-  written, so the copy needs **no rebuild**. The migration creates the `unaccent`
+  written (subject, sender name and address, body, and the recipients of sent mail), so the copy needs **no rebuild**. The migration creates the `unaccent`
   extension, so the app's role must own its database, which the infra playbook sets up.
 - **Queue, cache and sessions** stay in the main database. They go through
   `pgsql_system`, a second connection to the same database, so a job dispatched inside

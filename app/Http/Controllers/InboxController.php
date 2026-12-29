@@ -66,7 +66,7 @@ class InboxController extends Controller
         $showStarred = $request->boolean('starred');
         $showUnread = $request->boolean('unread');
 
-        $viewData = $this->listData($selectedAccountId, $folder, $showArchived, $request->string('q')->toString() ?: null, $availableFolders, $showStarred, $showUnread, MailScope::labelFrom($request));
+        $viewData = $this->listData($selectedAccountId, $folder, $showArchived, $request->string('q')->toString() ?: null, $availableFolders, $showStarred, $showUnread, MailScope::labelFrom($request), MailScope::searchesEverywhere($request));
         $viewData['openThread'] = null;
 
         if ($request->filled('open')) {
@@ -148,7 +148,7 @@ class InboxController extends Controller
      * @param  array<int, string>  $availableFolders
      * @return array<string, mixed>
      */
-    protected function listData(?int $selectedAccountId, string $folder, bool $showArchived, ?string $q, array $availableFolders, bool $showStarred = false, bool $showUnread = false, ?MailLabel $label = null): array
+    protected function listData(?int $selectedAccountId, string $folder, bool $showArchived, ?string $q, array $availableFolders, bool $showStarred = false, bool $showUnread = false, ?MailLabel $label = null, bool $everywhere = false): array
     {
         // The scope lives in one place now, because a saved view's unread
         // count is a second caller and a count built from its own copy of
@@ -161,6 +161,7 @@ class InboxController extends Controller
             query: $q,
             unread: $showUnread,
             label: $label,
+            everywhere: $everywhere,
         );
         $base = $this->scopedQuery->handle($this->currentUser(), $scope);
 
@@ -203,6 +204,7 @@ class InboxController extends Controller
             'showStarred' => $showStarred,
             'showUnread' => $showUnread,
             'showLabel' => $label,
+            'everywhere' => $everywhere,
             'threadCounts' => $threadCounts,
             'folders' => $availableFolders,
             'selectedAccountId' => $selectedAccountId,
@@ -512,7 +514,8 @@ class InboxController extends Controller
             ->groupBy('thread_id')
             ->pluck('cnt', 'thread_id');
 
-        $html = $emails->map(fn ($email) => view('inbox._email_row', ['email' => $email, 'threadCounts' => $threadCounts])->render());
+        $showFolder = $this->requestedScope($request)->everywhere;
+        $html = $emails->map(fn ($email) => view('inbox._email_row', ['email' => $email, 'threadCounts' => $threadCounts, 'showFolder' => $showFolder])->render());
 
         return response()->json([
             'html' => $html,
@@ -525,6 +528,10 @@ class InboxController extends Controller
      * The list a page says it shows. The folder is not checked against the
      * account's folder list: the scoped query only ever reads this user's
      * mail, and show() lists folders that list leaves out.
+     *
+     * A search covers all mail only when the page says so. A page from before
+     * that existed showed one list, and "Select all" on it must not reach
+     * further than what it showed.
      */
     protected function requestedScope(Request $request): MailScope
     {
@@ -536,6 +543,7 @@ class InboxController extends Controller
             query: $request->string('q')->toString() ?: null,
             unread: $request->boolean('unread'),
             label: MailScope::labelFrom($request),
+            everywhere: $request->filled('q') && $request->string('in')->toString() === MailScope::IN_ALL,
         );
     }
 

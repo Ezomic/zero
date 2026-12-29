@@ -24,6 +24,11 @@ final class MailScope
      */
     public const SPAM_FOLDER_NAMES = ['spam', 'junk', 'junk e-mail', 'junk email', 'bulk mail', 'ongewenste e-mail'];
 
+    /** Values of the `in` parameter: search all mail, or only this list. */
+    public const IN_ALL = 'all';
+
+    public const IN_HERE = 'here';
+
     public static function countsTowardUnread(string $folder): bool
     {
         if (in_array($folder, self::NOT_UNREAD_FOLDERS, true)) {
@@ -43,7 +48,19 @@ final class MailScope
         public readonly ?string $query = null,
         public readonly bool $unread = false,
         public readonly ?MailLabel $label = null,
+        /**
+         * Search every folder and archived mail instead of the list the user
+         * is in. The other fields then only say where the search was started,
+         * so the page can offer to narrow it to that list.
+         */
+        public readonly bool $everywhere = false,
     ) {}
+
+    /** A search covers all mail unless it asks for the current list. */
+    public static function searchesEverywhere(Request $request): bool
+    {
+        return $request->filled('q') && $request->string('in')->toString() !== self::IN_HERE;
+    }
 
     /**
      * @param  array<int, string>  $availableFolders
@@ -63,6 +80,7 @@ final class MailScope
             query: $request->string('q')->toString() ?: null,
             unread: $request->boolean('unread'),
             label: self::labelFrom($request),
+            everywhere: self::searchesEverywhere($request),
         );
     }
 
@@ -75,6 +93,8 @@ final class MailScope
             starred: $search->starred,
             query: $search->query,
             label: $search->label,
+            // Saved without a list means saved from a search of all mail.
+            everywhere: $search->folder === null && ! $search->archived && ! $search->starred && $search->label === null,
         );
     }
 
@@ -93,8 +113,12 @@ final class MailScope
      */
     public function matchesRequest(Request $request): bool
     {
+        $everywhere = self::searchesEverywhere($request);
+
+        // Where a search of all mail was started does not change its results.
         $current = collect($request->query())
-            ->except(['page', 'open'])
+            ->except(['page', 'open', ...($everywhere ? ['folder', 'archived', 'starred', 'unread', 'label'] : [])])
+            ->when($everywhere, fn ($query) => $query->put('in', self::IN_ALL))
             ->map(fn ($value) => (string) (is_scalar($value) ? $value : ''))
             ->sortKeys()
             ->all();
@@ -124,6 +148,11 @@ final class MailScope
             'starred' => $this->starred ? 1 : null,
             'unread' => $this->unread ? 1 : null,
             'label' => $this->label?->value,
+            'in' => match (true) {
+                $this->query === null => null,
+                $this->everywhere => self::IN_ALL,
+                default => self::IN_HERE,
+            },
         ], fn ($value) => $value !== null);
     }
 }

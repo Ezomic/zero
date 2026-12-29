@@ -29,7 +29,11 @@
         <div class="trow-snippet">{{ Str::limit(strip_tags($email->body_text ?: $email->body_html), 120) }}</div>
         <div class="trow-account">
             <span class="acct-dot" style="background:{{ $email->mailAccount->color }}"></span>
-            {{ $email->mailAccount->email_address }}
+            <span class="trow-account-name">{{ $email->mailAccount->email_address }}</span>
+            @if ($showFolder ?? false)
+                <span class="trow-folder" title="{{ $email->folder }}">{{ \App\Models\MailFolder::displayName($email->folder) }}</span>
+                @if ($email->is_archived)<span class="trow-folder">Archived</span>@endif
+            @endif
         </div>
     </a>
     {{-- Hidden per-row action forms for keyboard shortcuts --}}
