@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
  * @property int $mail_account_id
  * @property string $local_name
  * @property ?string $delta_link
+ * @property ?string $remote_state
  */
 class MailFolder extends Model
 {
@@ -26,6 +27,7 @@ class MailFolder extends Model
         'last_uid',
         'uid_validity',
         'delta_link',
+        'remote_state',
     ];
 
     public function mailAccount(): BelongsTo

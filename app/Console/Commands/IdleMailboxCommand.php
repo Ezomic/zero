@@ -2,10 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Exceptions\AccountWatchStoppedException;
 use App\Jobs\SyncMailAccountJob;
 use App\Models\MailAccount;
-use App\Services\Mail\ImapClientFactory;
+use App\Services\Mail\InboxListener;
 use Illuminate\Console\Command;
 
 class IdleMailboxCommand extends Command
@@ -14,7 +13,7 @@ class IdleMailboxCommand extends Command
 
     protected $description = 'Hold an IMAP IDLE connection and dispatch a sync job when new mail arrives';
 
-    public function handle(ImapClientFactory $clientFactory): int
+    public function handle(InboxListener $listener): int
     {
         if (! config('features.imap_idle')) {
             $this->warn('IMAP IDLE is disabled (FEATURE_IMAP_IDLE=false). Exiting.');
@@ -44,49 +43,18 @@ class IdleMailboxCommand extends Command
 
         $this->info("Starting IMAP IDLE for {$account->email_address}…");
 
-        $client = $clientFactory->make($account);
-        $client->connect();
+        // Runs until the account is gone or the connection fails. On a failure
+        // launchd (local) or systemd (production) starts us again.
+        $listener->listen($account, fn () => $this->onChange($account));
 
-        $inbox = $client->getFolder('INBOX');
-
-        if ($inbox === null) {
-            $this->error("Could not open INBOX for {$account->email_address}.");
-
-            return self::FAILURE;
-        }
-
-        // IDLE blocks until the server pushes a notification (new message,
-        // flag change, expunge). We dispatch a sync job and immediately
-        // re-enter IDLE — the sync handles deduplication, so triggering it
-        // on any IDLE event is safe. launchd (local) or systemd (production)
-        // restarts us if the connection drops or the server kicks us out
-        // after ~30 min.
-        //
-        // Folder::idle() runs its own internal while(true) loop and only
-        // ever returns via an exception, so re-checking the account once at
-        // startup isn't enough — the account could be deleted mid-session.
-        // We re-check on every wake and throw to break out cleanly instead
-        // of dispatching a job for a watched account that's gone.
-        try {
-            $inbox->idle(fn () => $this->onIdleWake($account));
-        } catch (AccountWatchStoppedException) {
-            $this->info("Account {$account->email_address} was deleted or deactivated — exiting.");
-
-            return self::SUCCESS;
-        }
+        $this->info("Account {$account->email_address} was deleted or deactivated — exiting.");
 
         return self::SUCCESS;
     }
 
-    /** @throws AccountWatchStoppedException */
-    private function onIdleWake(MailAccount $account): void
+    // The sync handles deduplication, so queuing one on any change is safe.
+    private function onChange(MailAccount $account): void
     {
-        $current = MailAccount::find($account->id);
-
-        if (! $current || ! $current->is_active) {
-            throw new AccountWatchStoppedException;
-        }
-
         $this->line('['.now()->toTimeString().'] Activity on '.$account->email_address.' — queuing sync');
         SyncMailAccountJob::dispatch($account);
     }

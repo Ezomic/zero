@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class SyncMailboxesCommand extends Command
 {
-    protected $signature = 'mail:sync {--account= : Sync a single MailAccount by ID}';
+    protected $signature = 'mail:sync {--account= : Sync a single MailAccount by ID} {--provider= : Sync only the accounts of this provider}';
 
     protected $description = 'Dispatch IMAP sync jobs for active mail accounts';
 
@@ -22,6 +22,10 @@ class SyncMailboxesCommand extends Command
 
         if ($accountId = $this->option('account')) {
             $query->where('id', $accountId);
+        }
+
+        if ($provider = $this->option('provider')) {
+            $query->where('provider', $provider);
         }
 
         $accounts = $query->get();

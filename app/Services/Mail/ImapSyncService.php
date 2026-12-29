@@ -32,6 +32,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Webklex\PHPIMAP\Client;
+use Webklex\PHPIMAP\Connection\Protocols\ImapProtocol;
 use Webklex\PHPIMAP\Exceptions\MessageHeaderFetchingException;
 use Webklex\PHPIMAP\Exceptions\MessageNotFoundException;
 use Webklex\PHPIMAP\Folder;
@@ -60,12 +61,14 @@ use Webklex\PHPIMAP\Message;
  * job still times out on a very large mailbox, the next attempt resumes as an
  * incremental sync from the last completed batch instead of starting over.
  *
+ * On Gmail a run first asks for every folder's counts in one command and opens
+ * only the folders that changed (see foldersDue()).
+ *
  * ### IMAP IDLE (real-time push)
- * `mail:idle {account}` holds a persistent IDLE connection on the account's INBOX.
+ * `mail:idle {account}` listens on the account's INBOX (see InboxListener).
  * When the server pushes a notification (new message, flag change, expunge), it
- * immediately dispatches `SyncMailAccountJob` — no 5-minute wait. launchd runs one
- * idle process per account and restarts it automatically if it dies (servers drop
- * IDLE connections after ~30 min, which is the normal case). The polling path acts
+ * immediately dispatches `SyncMailAccountJob` — no 5-minute wait. launchd or systemd
+ * runs one idle process per account and restarts it automatically if it dies. The polling path acts
  * as a guaranteed fallback for accounts without an IDLE process (e.g. when adding
  * a new account before its launchd agent is set up).
  *
@@ -163,6 +166,10 @@ class ImapSyncService
      *  deadline is crossed (checkpointed before we bail). */
     protected const SYNC_TIME_BUDGET_SECONDS = 1500;
 
+    /** Gmail folders opened per run although their counts did not change; see
+     *  foldersDue(). */
+    protected const QUIET_FOLDERS_PER_RUN = 3;
+
     /**
      * Mirror actions that are a single IMAP flag, as [flag, add-or-remove].
      * These batch into one UID STORE per contiguous run, so adding one costs
@@ -201,7 +208,8 @@ class ImapSyncService
             $client = $this->buildClient($account);
             $client->connect();
 
-            $folders = $this->foldersToSync($client);
+            $statuses = $this->gmailFolderStatuses($client);
+            $folders = $this->foldersToSync($client, $statuses);
 
             foreach ($folders as $remotePath => $localName) {
                 MailFolder::updateOrCreate(
@@ -224,6 +232,8 @@ class ImapSyncService
                 ->orderBy('id')
                 ->get();
 
+            $folderRecords = $this->foldersDue($folderRecords, $statuses);
+
             $completed = true;
 
             foreach ($folderRecords as $folderRecord) {
@@ -241,12 +251,14 @@ class ImapSyncService
                 $folderRecord->touch();
 
                 $this->syncFolder($account, $folder, $folderRecord, $folders[$folderRecord->remote_path], $maxMessagesPerFolder, $deadline);
+
+                $this->rememberFolderState($folderRecord, $statuses);
             }
 
             // Last, and only once every real folder is caught up: these are
             // old archived messages, never more urgent than a new one.
             if ($completed) {
-                $this->syncGmailUnfiled($account, $client, $deadline);
+                $this->syncGmailUnfiledIfChanged($account, $client, $deadline, $statuses);
             }
 
             // Only a run that drained every folder within its budget counts as
@@ -815,8 +827,11 @@ class ImapSyncService
      * a custom folder keyed by its own name, except Gmail's aggregate views
      * (All Mail/Important/Starred) which would just duplicate every message.
      */
-    /** @return array<string, string> */
-    protected function foldersToSync(Client $client): array
+    /**
+     * @param  array<string, array{marker: int, messages: int, counts: string}>  $statuses
+     * @return array<string, string>
+     */
+    protected function foldersToSync(Client $client, array $statuses = []): array
     {
         $result = ['INBOX' => 'INBOX'];
         $candidates = []; // path => ['folder' => Folder, 'localName' => ?string]
@@ -855,12 +870,12 @@ class ImapSyncService
         // almost certainly a duplicate view like "All Mail", not genuine
         // content — real custom folders (labels) are typically a small
         // subset, not a majority.
-        $inboxCount = $this->folderMessageCount($client->getFolder('INBOX')) ?? 0;
+        $inboxCount = $statuses['INBOX']['messages'] ?? $this->folderMessageCount($client->getFolder('INBOX')) ?? 0;
 
         $unmatchedCounts = [];
         foreach ($candidates as $path => $info) {
             if ($info['localName'] === null) {
-                $unmatchedCounts[$path] = $this->folderMessageCount($info['folder']) ?? 0;
+                $unmatchedCounts[$path] = $statuses[$path]['messages'] ?? $this->folderMessageCount($info['folder']) ?? 0;
             }
         }
 
@@ -884,6 +899,156 @@ class ImapSyncService
         }
 
         return $result;
+    }
+
+    /**
+     * Every folder's counts in one command. Opening the folders one by one
+     * took minutes on an account with 34 of them, nearly always to find that
+     * nothing had changed.
+     *
+     * Gmail only: its change marker (HIGHESTMODSEQ) covers the whole account,
+     * and foldersDue() relies on that. Any other server, or any answer that
+     * cannot be read, gives an empty list, and every folder is opened.
+     *
+     * @return array<string, array{marker: int, messages: int, counts: string}> by folder path
+     */
+    protected function gmailFolderStatuses(Client $client): array
+    {
+        try {
+            $connection = $client->getConnection();
+
+            if (! $connection instanceof ImapProtocol) {
+                return [];
+            }
+
+            $capabilities = (array) $connection->getCapabilities()->validatedData();
+
+            foreach (['X-GM-EXT-1', 'LIST-STATUS', 'CONDSTORE'] as $needed) {
+                if (! in_array($needed, $capabilities, true)) {
+                    return [];
+                }
+            }
+
+            $rows = $connection->requestAndResponse('LIST', [
+                '""', '"*"', 'RETURN', '(STATUS (MESSAGES UIDNEXT UIDVALIDITY UNSEEN HIGHESTMODSEQ))',
+            ])->validatedData();
+        } catch (\Throwable $e) {
+            Log::warning('Could not read the folder statuses, so every folder is opened: '.$e->getMessage());
+
+            return [];
+        }
+
+        $statuses = [];
+
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            if (! is_array($row) || ($row[0] ?? null) !== 'STATUS' || ! is_string($row[1] ?? null) || ! is_array($row[2] ?? null)) {
+                continue;
+            }
+
+            $values = [];
+
+            foreach (array_chunk($row[2], 2) as $pair) {
+                if (is_string($pair[0] ?? null) && is_numeric($pair[1] ?? null)) {
+                    $values[$pair[0]] = (int) $pair[1];
+                }
+            }
+
+            if (! isset($values['MESSAGES'], $values['UIDNEXT'], $values['UIDVALIDITY'], $values['UNSEEN'], $values['HIGHESTMODSEQ'])) {
+                continue;
+            }
+
+            $name = str_replace(['\\"', '\\\\'], ['"', '\\'], $row[1]);
+
+            $statuses[(string) mb_convert_encoding($name, 'UTF-8', 'UTF7-IMAP')] = [
+                'marker' => $values['HIGHESTMODSEQ'],
+                'messages' => $values['MESSAGES'],
+                'counts' => "{$values['MESSAGES']}:{$values['UIDNEXT']}:{$values['UIDVALIDITY']}:{$values['UNSEEN']}",
+            ];
+        }
+
+        return $statuses;
+    }
+
+    /**
+     * Leaves out the folders that have nothing new.
+     *
+     * The marker moves on any change anywhere in the account, so a folder
+     * synced at the current marker is certainly up to date. Once it has moved,
+     * the counts tell which folders got, lost or read mail. What they cannot
+     * show is a star, or one message read while another became unread. The
+     * inbox is therefore always opened, and a few of the other folders per
+     * run, longest ago first, until each has been seen at the new marker.
+     *
+     * @param  Collection<int, MailFolder>  $folders  longest ago first
+     * @param  array<string, array{marker: int, messages: int, counts: string}>  $statuses
+     * @return Collection<int, MailFolder>
+     */
+    protected function foldersDue(Collection $folders, array $statuses): Collection
+    {
+        $quiet = 0;
+
+        return $folders->filter(function (MailFolder $folder) use ($statuses, &$quiet): bool {
+            $status = $statuses[$folder->remote_path] ?? null;
+
+            if ($status === null || $folder->remote_state === null) {
+                return true;
+            }
+
+            [$marker, $counts] = explode('|', $folder->remote_state, 2) + ['', ''];
+
+            if ($counts !== $status['counts']) {
+                return true;
+            }
+
+            if ($marker === (string) $status['marker']) {
+                return false;
+            }
+
+            return $folder->remote_path === 'INBOX' || ++$quiet <= self::QUIET_FOLDERS_PER_RUN;
+        })->values();
+    }
+
+    /**
+     * Records the status read before the folder was opened, so anything that
+     * changed since still counts as new next time. Not while one of our own
+     * actions is on its way to the server: those messages were left out of the
+     * comparison, so the folder is not known to be right yet.
+     *
+     * @param  array<string, array{marker: int, messages: int, counts: string}>  $statuses
+     */
+    protected function rememberFolderState(MailFolder $folder, array $statuses): void
+    {
+        $status = $statuses[$folder->remote_path] ?? null;
+
+        if ($status === null || PendingMirrorAction::where('mail_account_id', $folder->mail_account_id)->exists()) {
+            $folder->update(['remote_state' => null]);
+
+            return;
+        }
+
+        $folder->update(['remote_state' => $status['marker'].'|'.$status['counts']]);
+    }
+
+    /**
+     * Filing a message changes no count in All Mail, so only the marker can
+     * tell that there is nothing to do.
+     *
+     * @param  array<string, array{marker: int, messages: int, counts: string}>  $statuses
+     */
+    protected function syncGmailUnfiledIfChanged(MailAccount $account, Client $client, CarbonInterface $deadline, array $statuses): void
+    {
+        $marker = $statuses['INBOX']['marker'] ?? null;
+        $key = "gmail-unfiled-marker:{$account->id}";
+
+        if ($marker !== null && Cache::get($key) === $marker) {
+            return;
+        }
+
+        $this->syncGmailUnfiled($account, $client, $deadline);
+
+        if ($marker !== null && ! PendingMirrorAction::where('mail_account_id', $account->id)->exists()) {
+            Cache::put($key, $marker, now()->addDay());
+        }
     }
 
     /**
