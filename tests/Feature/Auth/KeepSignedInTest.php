@@ -98,7 +98,7 @@ class KeepSignedInTest extends TestCase
         $this->travel(20)->minutes();
         $this->getJson(route('inbox.unreadCount'))->assertUnauthorized();
         $this->assertGuest();
-        $this->get(route('login'))->assertSee('You were signed out after 2 hours without activity.');
+        $this->get(route('login'))->assertSee('You were logged out after 2 hours without activity.');
 
         // Browsers that are being kept signed in stay that way.
         $this->assertSame($token, $user->fresh()?->getRememberToken());
