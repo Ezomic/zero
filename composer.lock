@@ -5691,16 +5691,16 @@
         },
         {
             "name": "spomky-labs/cbor-php",
-            "version": "3.4.2",
+            "version": "3.5.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Spomky-Labs/cbor-php.git",
-                "reference": "8f5ea00a07ad529d20886505cdbeb2b9ac7bb2d6"
+                "reference": "803cc0592deae69340e0f1834fc60a5b1252ddc0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/8f5ea00a07ad529d20886505cdbeb2b9ac7bb2d6",
-                "reference": "8f5ea00a07ad529d20886505cdbeb2b9ac7bb2d6",
+                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/803cc0592deae69340e0f1834fc60a5b1252ddc0",
+                "reference": "803cc0592deae69340e0f1834fc60a5b1252ddc0",
                 "shasum": ""
             },
             "require": {
@@ -5711,7 +5711,6 @@
             },
             "require-dev": {
                 "ext-json": "*",
-                "roave/security-advisories": "dev-latest",
                 "symfony/error-handler": "^6.4|^7.1|^8.0",
                 "symfony/var-dumper": "^6.4|^7.1|^8.0"
             },
@@ -5747,7 +5746,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/cbor-php/issues",
-                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.4.2"
+                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.5.2"
             },
             "funding": [
                 {
@@ -5759,8 +5758,8 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-09-15T06:55:29+00:00",
-            "published-time": "2026-09-15T06:57:54+00:00"
+            "time": "2026-12-31T16:23:27+00:00",
+            "published-time": "2026-12-31T16:27:47+00:00"
         },
         {
             "name": "spomky-labs/pki-framework",
